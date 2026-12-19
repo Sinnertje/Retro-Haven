@@ -11,8 +11,9 @@ android {
         applicationId = "nl.ourhaven.retrohaven"
         minSdk = 26
         targetSdk = 34
-        versionCode = 8
-        versionName = "0.7.0"
+        // Op GitHub is het versienummer gelijk aan het buildnummer (zie de workflow), zodat de app zelf kan vergelijken.
+        versionCode = (project.findProperty("buildNumber") as String?)?.toIntOrNull() ?: 8
+        versionName = "0.8.0"
     }
 
     // Vaste (openbare) sleutel, zodat nieuwe builds over de oude heen te installeren zijn.

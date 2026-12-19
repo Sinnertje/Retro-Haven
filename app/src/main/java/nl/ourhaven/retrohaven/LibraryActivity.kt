@@ -50,6 +50,7 @@ class LibraryActivity : AppCompatActivity() {
     private lateinit var railHint: TextView
     private val railChips = ArrayList<TextView>()
     private lateinit var optionsRow: LinearLayout
+    private lateinit var optionsScroll: android.widget.HorizontalScrollView
     private lateinit var sortChip: TextView
     private lateinit var filterChip: TextView
     private lateinit var viewChip: TextView
@@ -65,6 +66,9 @@ class LibraryActivity : AppCompatActivity() {
     private val sortDirs = arrayOf("asc", "desc", "desc", "asc", "desc")
     private val filterNames = arrayOf("All games", "Favorites only", "With saved state")
     private val viewNames = arrayOf("Grid (3)", "Grid (2)", "List")
+    private val sortShort = arrayOf("A–Z", "Z–A", "Newest", "Oldest", "Added")
+    private val filterShort = arrayOf("All", "Favorites", "Saved")
+    private val viewShort = arrayOf("Grid 3", "Grid 2", "List")
     private var sortIdx = 0
     private var filterIdx = 0
     private var viewMode = 0
@@ -224,6 +228,7 @@ class LibraryActivity : AppCompatActivity() {
         // ---- opties voor de lijst met games (sorteren, filteren, weergave) ----
         fun optChip(action: () -> Unit) = TextView(this).apply {
             textSize = 12.5f
+            maxLines = 1
             setTextColor(C.TEXT)
             background = roundBg(C.CHIP, dp(16).toFloat())
             setPadding(dp(12), dp(6), dp(12), dp(6))
@@ -236,10 +241,14 @@ class LibraryActivity : AppCompatActivity() {
         optionsRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             setPadding(dp(12), dp(2), dp(12), dp(8))
-            visibility = View.GONE
             addView(sortChip)
             addView(filterChip)
             addView(viewChip)
+        }
+        optionsScroll = android.widget.HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            visibility = View.GONE
+            addView(optionsRow)
         }
 
         // ---- balk boven het systemenscherm: Continue / New / Most played ----
@@ -361,7 +370,7 @@ class LibraryActivity : AppCompatActivity() {
 
         root.addView(bar)
         root.addView(search)
-        root.addView(optionsRow)
+        root.addView(optionsScroll)
         root.addView(statusRow)
         root.addView(railRow)
         root.addView(railHint)
@@ -481,7 +490,7 @@ class LibraryActivity : AppCompatActivity() {
 
     private fun showSettings() {
         AlertDialog.Builder(this)
-            .setItems(arrayOf("🎨  Theme: ${Themes.currentName(this)}", "🙈  Hidden systems (${hiddenIds.size})", "🖼  Game view: ${viewNames[viewMode]}", "Log out")) { _, which ->
+            .setItems(arrayOf("🎨  Theme: ${Themes.currentName(this)}", "🙈  Hidden systems (${hiddenIds.size})", "🖼  Game view: ${viewNames[viewMode]}", "⬇  Check for updates (build ${Updater.installedBuild(this)})", "Log out")) { _, which ->
                 when (which) {
                     0 -> showThemes()
                     1 -> showHiddenSystems()
@@ -495,7 +504,8 @@ class LibraryActivity : AppCompatActivity() {
                         }
                         Toast.makeText(this, "Game view: ${viewNames[viewMode]}", Toast.LENGTH_SHORT).show()
                     }
-                    3 -> AlertDialog.Builder(this)
+                    3 -> Updater.check(this)
+                    4 -> AlertDialog.Builder(this)
                         .setMessage("Log out and remove the RomM pairing from this phone?")
                         .setPositiveButton("Log out") { _, _ ->
                             Store.clear(this)
@@ -660,11 +670,11 @@ class LibraryActivity : AppCompatActivity() {
     // ---------- sorteren, filteren, weergave ----------
 
     private fun updateOptions() {
-        sortChip.text = "Sort: ${sortNames[sortIdx]}"
-        filterChip.text = "Show: ${filterNames[filterIdx]}"
-        viewChip.text = "View: ${viewNames[viewMode]}"
+        sortChip.text = "Sort: ${sortShort[sortIdx]}"
+        filterChip.text = "Show: ${filterShort[filterIdx]}"
+        viewChip.text = "View: ${viewShort[viewMode]}"
         filterChip.visibility = if (currentCollection == null) View.VISIBLE else View.GONE
-        optionsRow.visibility = if (mode == Mode.GAMES) View.VISIBLE else View.GONE
+        optionsScroll.visibility = if (mode == Mode.GAMES) View.VISIBLE else View.GONE
     }
 
     private fun showSortMenu() {
