@@ -643,6 +643,44 @@ class LibraryActivity : AppCompatActivity() {
         if (sys && railTab == 1) ensureNew()
     }
 
+    /** Menu na lang drukken op een game in de rij Continue / New / Most played. */
+    private fun showRailMenu(g: Game) {
+        val fav = favIds.contains(g.id)
+        val labels = ArrayList<String>()
+        val actions = ArrayList<() -> Unit>()
+        when (railTab) {
+            0 -> {
+                labels.add("Remove from Continue")
+                actions.add {
+                    Local.removeRecent(this, g.id)
+                    ContinueWidget.refresh(this)
+                    Shortcuts.update(this)
+                    refreshRecent()
+                }
+            }
+            2 -> {
+                labels.add("Reset play time")
+                actions.add {
+                    Local.resetPlayTime(this, g.id)
+                    refreshRecent()
+                }
+            }
+        }
+        labels.add("Open game page")
+        actions.add { play(g) }
+        labels.add(if (fav) "Remove from favorites" else "Add to favorites")
+        actions.add {
+            val now = Local.toggleFavorite(this, g)
+            if (now) favIds.add(g.id) else favIds.remove(g.id)
+            Toast.makeText(this, if (now) "Added to favorites" else "Removed from favorites", Toast.LENGTH_SHORT).show()
+        }
+        AlertDialog.Builder(this)
+            .setTitle(g.name)
+            .setItems(labels.toTypedArray()) { _, which -> actions[which]() }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
     /** Haalt de nieuwst toegevoegde games op (hoogstens elke 10 minuten opnieuw). */
     private fun ensureNew() {
         if (newLoading) return
@@ -1320,7 +1358,9 @@ class LibraryActivity : AppCompatActivity() {
             object : RecyclerView.ViewHolder(buildGameCard(dp(92), false)) {}
 
         override fun onBindViewHolder(h: RecyclerView.ViewHolder, pos: Int) {
-            bindGame(h.itemView as LinearLayout, recent[pos], false)
+            val g = recent[pos]
+            bindGame(h.itemView as LinearLayout, g, false)
+            h.itemView.setOnLongClickListener { showRailMenu(g); true }
         }
     }
 }

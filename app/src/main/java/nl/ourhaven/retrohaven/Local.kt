@@ -62,6 +62,12 @@ object Local {
         write(c, "recent", list)
     }
 
+    fun removeRecent(c: Context, id: Int) {
+        val list = read(c, "recent")
+        list.removeAll { it.id == id }
+        write(c, "recent", list)
+    }
+
     /** Onthoudt van welke games er een bewaarstand op de server staat (voor het 💾-icoontje). */
     fun saveIds(c: Context): Set<Int> =
         (p(c).getStringSet("saves", emptySet()) ?: emptySet()).mapNotNull { it.toIntOrNull() }.toSet()
@@ -112,6 +118,12 @@ object Local {
             out.add(Game(e.optInt("id"), e.optString("name"), if (cover.isBlank()) null else cover, e.optInt("pid", -1)) to e.optLong("ms", 0L))
         }
         return out.sortedByDescending { it.second }
+    }
+
+    fun resetPlayTime(c: Context, id: Int) {
+        val o = readPlay(c)
+        o.remove(id.toString())
+        p(c).edit().putString("playtime", o.toString()).apply()
     }
 
     fun playTimeOf(c: Context, id: Int): Long = readPlay(c).optJSONObject(id.toString())?.optLong("ms", 0L) ?: 0L

@@ -36,6 +36,7 @@ object Shortcuts {
                     )
                 }
                 if (list.isNotEmpty()) ShortcutManagerCompat.setDynamicShortcuts(app, list)
+                else ShortcutManagerCompat.removeAllDynamicShortcuts(app)
             } catch (e: Exception) {
                 // snelkoppelingen zijn een extraatje; bij een fout gewoon overslaan
             }
