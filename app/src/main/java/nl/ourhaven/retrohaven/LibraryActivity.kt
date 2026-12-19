@@ -685,28 +685,14 @@ class LibraryActivity : AppCompatActivity() {
         }
     }
 
-    /** Kijkt eerst of er een bewaarstand is; zo ja, dan laat de speler de keuzelijst van RomM zien. */
+    /** Opent de gamepagina (info, Play en Stand laden). */
     private fun play(g: Game) {
-        if (starting) return
-        starting = true
-        Toast.makeText(this, "Starten...", Toast.LENGTH_SHORT).show()
-        io.execute {
-            val has = try {
-                Api.saveInfo(base, token, g.id).any.also { Local.setHasSave(this, g.id, it) }
-            } catch (e: Exception) {
-                false
-            }
-            main.post {
-                saveIds = Local.saveIds(this)
-                startActivity(
-                    Intent(this, PlayerActivity::class.java)
-                        .putExtra("romId", g.id)
-                        .putExtra("name", g.name)
-                        .putExtra("cover", g.coverUrl)
-                        .putExtra("hasSave", has)
-                )
-            }
-        }
+        startActivity(
+            Intent(this, DetailActivity::class.java)
+                .putExtra("romId", g.id)
+                .putExtra("name", g.name)
+                .putExtra("cover", g.coverUrl)
+        )
     }
 
     /** Kiest een willekeurige game uit het systeem, de collectie, de favorieten of de hele bibliotheek. */
@@ -737,45 +723,10 @@ class LibraryActivity : AppCompatActivity() {
         AlertDialog.Builder(this)
             .setTitle("🎲  Verras me")
             .setMessage(g.name)
-            .setPositiveButton("Spelen") { _, _ -> play(g) }
+            .setPositiveButton("Openen") { _, _ -> play(g) }
             .setNeutralButton("Nog een") { _, _ -> surprise() }
             .setNegativeButton("Sluiten", null)
             .show()
-    }
-
-    /** Lang drukken op een game: toont jaar, soort, grootte en beschrijving uit RomM. */
-    private fun showInfo(g: Game) {
-        Toast.makeText(this, "Info laden...", Toast.LENGTH_SHORT).show()
-        io.execute {
-            val info = try { Api.gameInfo(base, token, g.id) } catch (e: Exception) { null }
-            main.post {
-                if (isFinishing) return@post
-                val lines = ArrayList<String>()
-                if (info != null) {
-                    if (info.platform.isNotBlank()) lines.add("Systeem: ${info.platform}")
-                    if (info.year.isNotBlank()) lines.add("Jaar: ${info.year}")
-                    if (info.genres.isNotBlank()) lines.add("Soort: ${info.genres}")
-                    if (info.size.isNotBlank()) lines.add("Grootte: ${info.size}")
-                    if (info.summary.isNotBlank()) lines.add("\n" + info.summary)
-                }
-                if (Local.hasSave(this, g.id)) lines.add("\n💾  Er is een bewaarstand.")
-                val text = if (lines.isEmpty()) "Geen extra informatie gevonden in RomM." else lines.joinToString("\n")
-                val fav = favIds.contains(g.id)
-                AlertDialog.Builder(this)
-                    .setTitle(g.name)
-                    .setMessage(text)
-                    .setPositiveButton("Spelen") { _, _ -> play(g) }
-                    .setNeutralButton(if (fav) "Uit favorieten" else "Favoriet maken") { _, _ ->
-                        Local.toggleFavorite(this, g)
-                        refreshFavs()
-                        gameAdapter.notifyDataSetChanged()
-                        recentAdapter.notifyDataSetChanged()
-                        if (mode == Mode.FAVORITES) showFavorites()
-                    }
-                    .setNegativeButton("Sluiten", null)
-                    .show()
-            }
-        }
     }
 
     // ---------- gamekaartjes ----------
@@ -854,8 +805,7 @@ class LibraryActivity : AppCompatActivity() {
             }
         }
         card.setOnClickListener { play(g) }
-        card.setOnLongClickListener { showInfo(g); true }
-    }
+            }
 
     // ---------- lijsten ----------
 

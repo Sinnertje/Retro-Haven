@@ -20,7 +20,10 @@ data class Page(val items: List<Game>, val total: Int, val chars: Map<String, In
 data class SaveInfo(val saves: Int, val states: Int) {
     val any: Boolean get() = saves + states > 0
 }
-data class GameInfo(val platform: String, val year: String, val genres: String, val size: String, val summary: String)
+data class GameInfo(
+    val platform: String, val year: String, val date: String, val genres: String, val size: String, val summary: String,
+    val players: String, val ageRating: String, val developers: String, val publishers: String, val companies: String
+)
 
 class ApiException(val code: Int, message: String) : Exception(message)
 
@@ -172,32 +175,60 @@ object Api {
         return out.sortedBy { it.name.lowercase() }
     }
 
-    /** Haalt de details van een game op (jaar, soort, beschrijving...). Wat de server niet heeft blijft leeg. */
+    private fun strList(v: Any?): List<String> = when (v) {
+        is JSONArray -> (0 until v.length()).flatMap { strList(v.opt(it)) }
+        is JSONObject -> listOf("name", "rating", "title", "value")
+            .map { v.optString(it, "") }.firstOrNull { it.isNotBlank() && it != "null" }
+            ?.let { listOf(it) } ?: emptyList()
+        is String -> if (v.isBlank() || v == "null") emptyList() else listOf(v)
+        is Number -> listOf(v.toString())
+        else -> emptyList()
+    }
+
+    /** Haalt de details van een game op (datum, spelers, leeftijd, makers, beschrijving...). Wat de server niet heeft blijft leeg. */
     fun gameInfo(base: String, token: String, romId: Int): GameInfo {
         val o = JSONObject(request(base, "/api/roms/$romId", token))
         fun s(j: JSONObject, k: String): String = j.optString(k, "").let { if (it == "null") "" else it }
+        val metaKeys = listOf("metadatum", "igdb_metadata", "ss_metadata", "moby_metadata", "launchbox_metadata")
+        fun pick(key: String): List<String> {
+            for (mk in metaKeys) {
+                val m = o.optJSONObject(mk) ?: continue
+                val l = strList(m.opt(key))
+                if (l.isNotEmpty()) return l.distinct()
+            }
+            return strList(o.opt(key)).distinct()
+        }
         val platform = s(o, "platform_display_name").ifBlank { s(o, "platform_name") }
         var summary = s(o, "summary")
+        if (summary.isBlank()) for (mk in metaKeys) {
+            val m = o.optJSONObject(mk) ?: continue
+            summary = s(m, "summary")
+            if (summary.isNotBlank()) break
+        }
+        var t = 0L
+        for (mk in metaKeys) {
+            val m = o.optJSONObject(mk) ?: continue
+            t = m.optLong("first_release_date", 0L)
+            if (t > 0) break
+        }
         var year = ""
-        var genres = ""
-        for (key in listOf("metadatum", "igdb_metadata", "ss_metadata", "moby_metadata", "launchbox_metadata")) {
-            val m = o.optJSONObject(key) ?: continue
-            if (year.isBlank()) {
-                val t = m.optLong("first_release_date", 0L)
-                if (t > 0) {
-                    val ms = if (t > 100_000_000_000L) t else t * 1000
-                    year = java.time.Instant.ofEpochMilli(ms).atZone(java.time.ZoneOffset.UTC).year.toString()
-                }
-            }
-            if (genres.isBlank()) {
-                val g = m.optJSONArray("genres")
-                if (g != null) genres = (0 until g.length()).map { g.optString(it) }.filter { it.isNotBlank() }.joinToString(", ")
-            }
-            if (summary.isBlank()) summary = s(m, "summary")
+        var date = ""
+        if (t > 0) {
+            val ms = if (t > 100_000_000_000L) t else t * 1000
+            val d = java.time.Instant.ofEpochMilli(ms).atZone(java.time.ZoneOffset.UTC).toLocalDate()
+            year = d.year.toString()
+            date = java.time.format.DateTimeFormatter.ofLocalizedDate(java.time.format.FormatStyle.MEDIUM).format(d)
         }
         val bytes = o.optLong("fs_size_bytes", 0L)
         val size = if (bytes > 0) "%.1f MB".format(bytes / 1048576.0) else ""
-        return GameInfo(platform, year, genres, size, summary)
+        val players = pick("player_count").joinToString(", ")
+        return GameInfo(
+            platform, year, date, pick("genres").joinToString(", "), size, summary,
+            if (players.isBlank()) "" else "$players spelers",
+            pick("age_ratings").take(4).joinToString(", "),
+            pick("developers").joinToString(", "), pick("publishers").joinToString(", "),
+            pick("companies").joinToString(", ")
+        )
     }
 
     private fun pathToUrl(base: String, v: String): String? {

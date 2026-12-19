@@ -1,0 +1,255 @@
+package nl.ourhaven.retrohaven
+
+import android.content.Intent
+import android.content.res.ColorStateList
+import android.graphics.Color
+import android.graphics.RenderEffect
+import android.graphics.Shader
+import android.graphics.Typeface
+import android.os.Build
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
+import android.widget.FrameLayout
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.ProgressBar
+import android.widget.ScrollView
+import android.widget.TextView
+import androidx.appcompat.app.AppCompatActivity
+import java.util.concurrent.Executors
+
+/** Gamepagina: hoes, titel, Play / Stand laden, favoriet en de info uit RomM. */
+class DetailActivity : AppCompatActivity() {
+    private val io = Executors.newFixedThreadPool(2)
+    private val main = Handler(Looper.getMainLooper())
+    private lateinit var base: String
+    private lateinit var token: String
+    private lateinit var game: Game
+
+    private lateinit var metaLine: TextView
+    private lateinit var loadBtn: TextView
+    private lateinit var heart: TextView
+    private lateinit var details: LinearLayout
+    private lateinit var loading: ProgressBar
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        val t = Store.token(this)
+        val id = intent.getIntExtra("romId", -1)
+        if (t == null || id < 0) {
+            finish()
+            return
+        }
+        token = t
+        base = Store.base(this)
+        game = Game(id, intent.getStringExtra("name") ?: "", intent.getStringExtra("cover"))
+
+        val root = FrameLayout(this).apply { setBackgroundColor(C.BG) }
+
+        // vaag, vergroot hoesje als achtergrond (vervaagd op Android 12 en hoger)
+        val bg = ImageView(this).apply {
+            scaleType = ImageView.ScaleType.CENTER_CROP
+            alpha = 0.35f
+            if (Build.VERSION.SDK_INT >= 31) setRenderEffect(RenderEffect.createBlurEffect(60f, 60f, Shader.TileMode.CLAMP))
+        }
+        Img.load(bg, game.coverUrl, base, token)
+        root.addView(bg, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+
+        val col = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(8), dp(16), dp(28))
+        }
+
+        col.addView(TextView(this).apply {
+            text = "‹"
+            textSize = 34f
+            setTextColor(C.TEXT)
+            setPadding(dp(4), 0, dp(16), dp(4))
+            setOnClickListener { finish() }
+        })
+
+        // ---- hoes + titel ----
+        val head = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val cover = ImageView(this).apply {
+            scaleType = ImageView.ScaleType.CENTER_CROP
+            background = roundBg(C.CARD, dp(14).toFloat())
+            roundClip(dp(14).toFloat())
+            layoutParams = LinearLayout.LayoutParams(dp(120), dp(162)).apply { marginEnd = dp(16) }
+        }
+        Img.load(cover, game.coverUrl, base, token)
+        val titleCol = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        titleCol.addView(TextView(this).apply {
+            text = game.name
+            textSize = 26f
+            setTypeface(typeface, Typeface.BOLD)
+            setTextColor(Color.WHITE)
+        })
+        metaLine = TextView(this).apply {
+            textSize = 14f
+            setTextColor(C.MUTED)
+            setPadding(0, dp(6), 0, 0)
+        }
+        titleCol.addView(metaLine)
+        head.addView(cover)
+        head.addView(titleCol)
+        col.addView(head)
+
+        // ---- knoppen ----
+        val buttons = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(18), 0, dp(14))
+        }
+        val play = TextView(this).apply {
+            text = "▶  Play"
+            textSize = 16f
+            setTypeface(typeface, Typeface.BOLD)
+            setTextColor(Color.BLACK)
+            gravity = Gravity.CENTER
+            background = roundBg(Color.WHITE, dp(24).toFloat())
+            setPadding(dp(24), 0, dp(24), 0)
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(48)).apply { marginEnd = dp(10) }
+            setOnClickListener { start(false) }
+        }
+        loadBtn = TextView(this).apply {
+            text = "💾  Stand laden"
+            textSize = 15f
+            setTypeface(typeface, Typeface.BOLD)
+            setTextColor(Color.WHITE)
+            gravity = Gravity.CENTER
+            background = roundBg(Color.argb(60, 255, 255, 255), dp(24).toFloat()).apply { setStroke(dp(1), Color.argb(120, 255, 255, 255)) }
+            setPadding(dp(20), 0, dp(20), 0)
+            visibility = View.GONE
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(48)).apply { marginEnd = dp(10) }
+            setOnClickListener { start(true) }
+        }
+        heart = TextView(this).apply {
+            textSize = 22f
+            gravity = Gravity.CENTER
+            setTextColor(C.YELLOW)
+            background = roundBg(Color.argb(60, 255, 255, 255), dp(24).toFloat()).apply { setStroke(dp(1), Color.argb(120, 255, 255, 255)) }
+            layoutParams = LinearLayout.LayoutParams(dp(48), dp(48))
+            setOnClickListener {
+                Local.toggleFavorite(this@DetailActivity, game)
+                updateHeart()
+            }
+        }
+        buttons.addView(play)
+        buttons.addView(loadBtn)
+        buttons.addView(heart)
+        col.addView(buttons)
+        updateHeart()
+
+        // ---- info ----
+        loading = ProgressBar(this).apply {
+            isIndeterminate = true
+            indeterminateTintList = ColorStateList.valueOf(C.ORANGE)
+            layoutParams = LinearLayout.LayoutParams(dp(26), dp(26)).apply { topMargin = dp(10) }
+        }
+        details = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        col.addView(loading)
+        col.addView(details)
+
+        root.addView(ScrollView(this).apply { addView(col) },
+            FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        setContentView(root)
+
+        load()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (::game.isInitialized && ::heart.isInitialized) updateHeart()
+    }
+
+    private fun updateHeart() {
+        heart.text = if (Local.isFavorite(this, game.id)) "★" else "☆"
+    }
+
+    private fun start(withSave: Boolean) {
+        startActivity(
+            Intent(this, PlayerActivity::class.java)
+                .putExtra("romId", game.id)
+                .putExtra("name", game.name)
+                .putExtra("cover", game.coverUrl)
+                .putExtra("hasSave", withSave)
+        )
+    }
+
+    private fun load() {
+        io.execute {
+            val info = try { Api.gameInfo(base, token, game.id) } catch (e: Exception) { null }
+            val saves = try { Api.saveInfo(base, token, game.id) } catch (e: Exception) { null }
+            if (saves != null) Local.setHasSave(this, game.id, saves.any)
+            main.post {
+                if (isFinishing) return@post
+                loading.visibility = View.GONE
+                if (saves != null && saves.any) loadBtn.visibility = View.VISIBLE
+                if (info == null) {
+                    details.addView(note("Geen extra informatie gevonden in RomM."))
+                    return@post
+                }
+                metaLine.text = listOf(info.platform, info.date.ifBlank { info.year }).filter { it.isNotBlank() }.joinToString("  ·  ")
+                if (info.summary.isNotBlank()) {
+                    details.addView(TextView(this).apply {
+                        text = info.summary
+                        textSize = 14f
+                        setTextColor(Color.parseColor("#DAD7EA"))
+                        setLineSpacing(0f, 1.15f)
+                        setPadding(0, dp(4), 0, dp(14))
+                    })
+                }
+                addRow("SPELERS", info.players)
+                addRow("LEEFTIJD", info.ageRating)
+                addRow("GENRES", info.genres)
+                if (info.developers.isNotBlank() || info.publishers.isNotBlank()) {
+                    addRow("ONTWIKKELAAR", info.developers)
+                    addRow("UITGEVER", info.publishers)
+                } else {
+                    addRow("BEDRIJVEN", info.companies)
+                }
+                addRow("GROOTTE", info.size.takeIf { it != "0,0 MB" && it != "0.0 MB" } ?: "")
+                if (saves != null && saves.any) {
+                    addRow("BEWAARSTANDEN", "${saves.saves} saves, ${saves.states} states")
+                }
+                if (details.childCount == 0) details.addView(note("Geen extra informatie gevonden in RomM."))
+            }
+        }
+    }
+
+    private fun note(text: String) = TextView(this).apply {
+        this.text = text
+        textSize = 14f
+        setTextColor(C.MUTED)
+    }
+
+    private fun addRow(label: String, value: String) {
+        if (value.isBlank()) return
+        details.addView(TextView(this).apply {
+            text = label
+            textSize = 11f
+            setTypeface(typeface, Typeface.BOLD)
+            setTextColor(C.MUTED)
+            letterSpacing = 0.08f
+            setPadding(0, dp(10), 0, dp(6))
+        })
+        details.addView(TextView(this).apply {
+            text = value
+            textSize = 14f
+            setTextColor(Color.WHITE)
+            background = roundBg(Color.argb(45, 255, 255, 255), dp(10).toFloat())
+            setPadding(dp(12), dp(7), dp(12), dp(7))
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        })
+    }
+}
