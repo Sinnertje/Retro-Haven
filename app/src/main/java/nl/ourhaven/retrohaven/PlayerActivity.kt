@@ -69,6 +69,30 @@ class PlayerActivity : AppCompatActivity() {
 
         web.webChromeClient = WebChromeClient()
         web.webViewClient = object : WebViewClient() {
+            // Zodra de spelpagina geladen is: de Play-knop van RomM zelf indrukken (een keer, maximaal 20 seconden zoeken).
+            override fun onPageFinished(view: WebView, url: String?) {
+                if (url == null || !url.contains("/ejs")) return
+                view.evaluateJavascript(
+                    """
+                    (function() {
+                      if (window.__retroAutoPlay) return;
+                      window.__retroAutoPlay = true;
+                      var tries = 0;
+                      var timer = setInterval(function() {
+                        tries++;
+                        var btns = document.querySelectorAll('button');
+                        for (var i = 0; i < btns.length; i++) {
+                          var t = (btns[i].innerText || '').trim().toLowerCase();
+                          if (t === 'play') { btns[i].click(); clearInterval(timer); return; }
+                        }
+                        if (tries > 40) clearInterval(timer);
+                      }, 500);
+                    })();
+                    """.trimIndent(),
+                    null
+                )
+            }
+
             override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
                 if (request.method != "GET") return null
                 val u = request.url
