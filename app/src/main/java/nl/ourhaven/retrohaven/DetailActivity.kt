@@ -58,7 +58,7 @@ class DetailActivity : AppCompatActivity() {
             alpha = if (C.LIGHT) 0.22f else 0.35f
             if (Build.VERSION.SDK_INT >= 31) setRenderEffect(RenderEffect.createBlurEffect(60f, 60f, Shader.TileMode.CLAMP))
         }
-        bg.coverEffects()
+        bg.coverEffects(false)
         Img.load(bg, game.coverUrl, base, token)
         root.addView(bg, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
 
@@ -114,7 +114,7 @@ class DetailActivity : AppCompatActivity() {
             setPadding(0, dp(18), 0, dp(14))
         }
         val play = TextView(this).apply {
-            text = "▶  Play"
+            text = T.play()
             textSize = 16f
             setTypeface(C.BODY, Typeface.BOLD)
             setTextColor(C.PLAY_TEXT)
@@ -125,7 +125,7 @@ class DetailActivity : AppCompatActivity() {
             setOnClickListener { start(false) }
         }
         loadBtn = TextView(this).apply {
-            text = "💾  Load state"
+            text = T.load()
             textSize = 14f
             setTypeface(C.BODY, Typeface.BOLD)
             setTextColor(C.TEXT)
@@ -176,7 +176,7 @@ class DetailActivity : AppCompatActivity() {
     }
 
     private fun updateHeart() {
-        heart.text = if (Local.isFavorite(this, game.id)) "★" else "☆"
+        heart.text = if (Local.isFavorite(this, game.id)) T.starOn() else T.starOff()
     }
 
     private fun start(withSave: Boolean) {

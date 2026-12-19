@@ -208,22 +208,37 @@ class PlayerActivity : AppCompatActivity() {
         val col = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
-            setBackgroundColor(Color.BLACK)
+            if (C.FANTASY) {
+                background = android.graphics.drawable.GradientDrawable(
+                    android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
+                    intArrayOf(Color.parseColor("#06100A"), Color.parseColor("#143020"), Color.parseColor("#06100A"))
+                )
+            } else {
+                setBackgroundColor(Color.BLACK)
+            }
             isClickable = true
             setPadding(dp(24), dp(24), dp(24), dp(24))
+        }
+        if (C.FANTASY) {
+            col.addView(TextView(this).apply {
+                text = "🌲   🏰   🌲"
+                textSize = 28f
+                gravity = Gravity.CENTER
+                setPadding(0, 0, 0, dp(16))
+            })
         }
         val img = ImageView(this).apply {
             scaleType = ImageView.ScaleType.CENTER_CROP
             background = roundBg(C.CARD, dp(14).toFloat())
             roundClip(dp(14).toFloat())
+            coverEffects()
             layoutParams = LinearLayout.LayoutParams(dp(130), dp(176)).apply { bottomMargin = dp(16) }
         }
         Img.load(img, cover, base, token)
         col.addView(img)
         col.addView(TextView(this).apply {
             text = name
-            textSize = 18f
-            setTypeface(typeface, Typeface.BOLD)
+            heading(18f)
             setTextColor(C.TEXT)
             gravity = Gravity.CENTER
             maxLines = 2
@@ -234,7 +249,7 @@ class PlayerActivity : AppCompatActivity() {
             layoutParams = LinearLayout.LayoutParams(dp(30), dp(30)).apply { topMargin = dp(18) }
         })
         col.addView(TextView(this).apply {
-            text = "Loading game..."
+            text = T.loading()
             textSize = 14f
             setTextColor(C.MUTED)
             setPadding(0, dp(8), 0, 0)

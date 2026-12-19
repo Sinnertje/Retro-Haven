@@ -12,3 +12,4 @@ De ondertekeningssleutel in `app/retro-haven.keystore` is bewust openbaar, zodat
 
 ## Lettertype
 De pixel-koppen in de thema's Retro Arcade en Game Boy gebruiken "Press Start 2P" (SIL Open Font License 1.1, The Press Start 2P Project Authors), bestand `app/src/main/res/font/press_start_2p.ttf`.
+Het thema Fantasy Adventure gebruikt "Cinzel Decorative" (SIL Open Font License 1.1, Natanael Gama), bestand `app/src/main/res/font/cinzel_decorative.ttf`.

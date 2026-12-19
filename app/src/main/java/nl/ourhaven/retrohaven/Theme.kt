@@ -10,6 +10,8 @@ import android.graphics.ColorMatrix
 import android.graphics.ColorMatrixColorFilter
 import android.graphics.Outline
 import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.RectF
 import android.graphics.PixelFormat
 import android.graphics.Typeface
 import android.graphics.drawable.ColorDrawable
@@ -49,6 +51,10 @@ object C {
     var GB = false
     var LIGHT = false
     var BODY: Typeface = Typeface.DEFAULT
+    var ON_CARD = Color.WHITE                       // tekst op kaarten en tegels
+    var ON_CARD_MUTED = Color.parseColor("#A09DB8")
+    var FANTASY = false
+    var FRAME = false                               // gouden lijst om hoesjes en tegels
 }
 
 private class Palette(
@@ -56,7 +62,8 @@ private class Palette(
     val bg: Int, val card: Int, val text: Int, val muted: Int, val accent: Int, val star: Int, val error: Int,
     val accents: IntArray, val bar: Int, val chip: Int, val outline: Int, val playBg: Int, val playText: Int,
     val scrim: Int, val radius: Float, val stroke: Int, val strokeColor: Int,
-    val scan: Boolean, val pixel: Boolean, val gb: Boolean, val light: Boolean, val mono: Boolean
+    val scan: Boolean, val pixel: Boolean, val gb: Boolean, val light: Boolean, val mono: Boolean,
+    val onCard: Int = text, val onCardMuted: Int = muted, val fantasy: Boolean = false, val serif: Boolean = false
 )
 
 object Themes {
@@ -102,6 +109,18 @@ object Themes {
             Color.parseColor("#B9B9C6"), Color.argb(30, 30, 27, 46), Color.argb(110, 30, 27, 46),
             Color.parseColor("#5A4B9A"), Color.WHITE, Color.argb(190, 255, 255, 255), 0.6f, 0, Color.TRANSPARENT,
             scan = false, pixel = false, gb = false, light = true, mono = false
+        ),
+        Palette(
+            "fantasy", "Fantasy Adventure", R.style.Theme_RetroHaven_Serif,
+            Color.parseColor("#0A1A12"), Color.parseColor("#E6D5A8"), Color.parseColor("#F1E6C8"), Color.parseColor("#A9B79A"),
+            Color.parseColor("#D4A84B"), Color.parseColor("#E5484D"), Color.parseColor("#FF8A70"),
+            intArrayOf(Color.parseColor("#4F8A4B"), Color.parseColor("#C98A3B"), Color.parseColor("#3D7FA0"),
+                Color.parseColor("#8A7A6A"), Color.parseColor("#B5493A")),
+            Color.parseColor("#07120C"), Color.argb(45, 230, 213, 168), Color.argb(170, 212, 168, 75),
+            Color.parseColor("#D4A84B"), Color.parseColor("#1B1206"), Color.argb(175, 5, 15, 10), 0.5f, 2,
+            Color.argb(230, 201, 154, 60),
+            scan = false, pixel = false, gb = false, light = false, mono = false,
+            onCard = Color.parseColor("#3B2A14"), onCardMuted = Color.parseColor("#6B5632"), fantasy = true, serif = true
         )
     )
 
@@ -126,7 +145,8 @@ object Themes {
         C.OUTLINE = p.outline; C.PLAY_BG = p.playBg; C.PLAY_TEXT = p.playText; C.SCRIM = p.scrim
         C.RADIUS = p.radius; C.STROKE = p.stroke; C.STROKE_COLOR = p.strokeColor
         C.SCAN = p.scan; C.PIXEL = p.pixel; C.GB = p.gb; C.LIGHT = p.light
-        C.BODY = if (p.mono) Typeface.MONOSPACE else Typeface.DEFAULT
+        C.BODY = if (p.mono) Typeface.MONOSPACE else if (p.serif) Typeface.SERIF else Typeface.DEFAULT
+        C.ON_CARD = p.onCard; C.ON_CARD_MUTED = p.onCardMuted; C.FANTASY = p.fantasy; C.FRAME = p.fantasy
     }
 
     /** Aanroepen voor super.onCreate(): kiest de stijl van het thema en laadt de kleuren. */
@@ -169,7 +189,7 @@ fun roundBg(color: Int, radiusPx: Float): GradientDrawable =
 
 /** Kleurverloop voor de tegels van systemen en collecties. */
 fun tileBg(accent: Int, radiusPx: Float): GradientDrawable =
-    GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(blend(accent, C.CARD, 0.42f), C.CARD)).apply {
+    GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(blend(accent, C.CARD, if (C.FANTASY) 0.30f else 0.42f), C.CARD)).apply {
         cornerRadius = radiusPx * C.RADIUS
         if (C.STROKE > 0) setStroke(strokePx(), C.STROKE_COLOR)
     }
@@ -186,7 +206,11 @@ fun View.roundClip(radiusPx: Float) {
 
 /** Kop-tekst: pixel-lettertype in de retro-thema's, anders gewoon vet. sizeSp is de grootte in het normale thema. */
 fun TextView.heading(sizeSp: Float) {
-    if (C.PIXEL) {
+    if (C.FANTASY) {
+        val face = ResourcesCompat.getFont(context, R.font.cinzel_decorative)
+        typeface = face ?: Typeface.create(Typeface.SERIF, Typeface.BOLD)
+        textSize = sizeSp * 0.92f
+    } else if (C.PIXEL) {
         val face = ResourcesCompat.getFont(context, R.font.press_start_2p)
         if (face != null) typeface = face
         textSize = sizeSp * 0.58f
@@ -213,8 +237,13 @@ private class ScanlineDrawable(private val step: Float, private val lineH: Float
 }
 
 /** Past de retro-effecten van het thema toe op een hoes: lijntjes (Arcade) of groene tint (Game Boy). */
-fun View.coverEffects() {
-    foreground = if (C.SCAN) ScanlineDrawable(3f * resources.displayMetrics.density, 1f * resources.displayMetrics.density) else null
+fun View.coverEffects(frame: Boolean = true) {
+    val d = resources.displayMetrics.density
+    foreground = when {
+        C.FRAME && frame -> GoldFrame(d, 12f, false)
+        C.SCAN -> ScanlineDrawable(3f * d, 1f * d)
+        else -> null
+    }
     if (this is ImageView) {
         if (C.GB) {
             val lr = 0.299f; val lg = 0.587f; val lb = 0.114f
@@ -226,4 +255,71 @@ fun View.coverEffects() {
             clearColorFilter()
         }
     }
+}
+
+/** Gouden lijst (met kleine ruitjes in de hoeken voor grote tegels) voor het thema Fantasy Adventure. */
+private class GoldFrame(private val d: Float, private val radiusDp: Float, private val ornaments: Boolean) : Drawable() {
+    private val gold = Color.parseColor("#D4A84B")
+    private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        color = gold
+        strokeWidth = 2.5f * d
+    }
+    private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+        color = gold
+    }
+
+    override fun draw(canvas: Canvas) {
+        val inset = 1.5f * d
+        val r = RectF(bounds.left + inset, bounds.top + inset, bounds.right - inset, bounds.bottom - inset)
+        val rad = radiusDp * d * C.RADIUS
+        canvas.drawRoundRect(r, rad, rad, stroke)
+        if (ornaments) {
+            val off = 11f * d
+            val s = 4.5f * d
+            val xs = floatArrayOf(r.left + off, r.right - off)
+            val ys = floatArrayOf(r.top + off, r.bottom - off)
+            for (x in xs) for (y in ys) {
+                val path = Path()
+                path.moveTo(x, y - s); path.lineTo(x + s, y); path.lineTo(x, y + s); path.lineTo(x - s, y); path.close()
+                canvas.drawPath(path, fill)
+            }
+        }
+    }
+
+    override fun setAlpha(alpha: Int) {}
+    override fun setColorFilter(colorFilter: ColorFilter?) {}
+    @Suppress("DEPRECATION", "OVERRIDE_DEPRECATION")
+    override fun getOpacity(): Int = PixelFormat.TRANSLUCENT
+}
+
+/** Randje met hoekversieringen voor tegels van systemen en collecties (alleen in Fantasy Adventure). */
+fun View.tileEffects() {
+    foreground = if (C.FRAME) GoldFrame(resources.displayMetrics.density, 18f, true) else null
+}
+
+/** Teksten die per thema anders klinken. */
+object T {
+    private val f get() = C.FANTASY
+    fun play() = if (f) "⚔️  Begin Quest" else "▶  Play"
+    fun load() = if (f) "📜  Resume Journey" else "💾  Load state"
+    fun tabSystems() = if (f) "🗺️ Realms" else "🎮 Systems"
+    fun tabFavorites() = if (f) "🛡️ Quest log" else "★ Favorites"
+    fun tabCollections() = if (f) "📚 Tomes" else "📚 Collections"
+    fun tabSearch() = if (f) "🔍 Seek" else "🔍 Search"
+    fun favorites() = if (f) "Quest log" else "Favorites"
+    fun collections() = if (f) "Tomes" else "Collections"
+    fun search() = if (f) "Seek" else "Search"
+    fun unit() = if (f) "quests" else "games"
+    fun continueLabel() = if (f) "Continue your quest" else "Continue playing"
+    fun dice() = if (f) "🧰" else "🎲"
+    fun surpriseTitle() = if (f) "🧰  Treasure chest" else "🎲  Surprise me"
+    fun surpriseText(name: String) = if (f) "You found: $name" else name
+    fun another() = if (f) "Open another" else "Another"
+    fun starOn() = if (f) "♥" else "★"
+    fun starOff() = if (f) "♡" else "☆"
+    fun noFavorites() =
+        if (f) "♡  Your quest log is empty. Tap the heart on a game." else "☆  No favorites yet. Tap the star on a game."
+    fun loading() = if (f) "Entering the adventure..." else "Loading game..."
 }

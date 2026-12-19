@@ -20,4 +20,10 @@
         <item name="colorAccent">#5A4B9A</item>
         <item name="android:textColor">#1E1B2E</item>
     </style>
+
+    <!-- Fantasy Adventure: schreeflettertype -->
+    <style name="Theme.RetroHaven.Serif" parent="Theme.RetroHaven">
+        <item name="android:fontFamily">serif</item>
+        <item name="colorAccent">#D4A84B</item>
+    </style>
 </resources>

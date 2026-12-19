@@ -123,7 +123,7 @@ class LibraryActivity : AppCompatActivity() {
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         }
         val dice = TextView(this).apply {
-            text = "🎲"
+            text = T.dice()
             textSize = 22f
             setPadding(dp(10), dp(6), dp(10), dp(6))
             setOnClickListener { surprise() }
@@ -146,8 +146,8 @@ class LibraryActivity : AppCompatActivity() {
             hint = "Search for a game"
             inputType = InputType.TYPE_CLASS_TEXT
             setSingleLine(true)
-            setTextColor(C.TEXT)
-            setHintTextColor(C.MUTED)
+            setTextColor(C.ON_CARD)
+            setHintTextColor(C.ON_CARD_MUTED)
             background = roundBg(C.CARD, dp(14).toFloat())
             setPadding(dp(16), dp(10), dp(16), dp(10))
             visibility = View.GONE
@@ -196,7 +196,7 @@ class LibraryActivity : AppCompatActivity() {
 
         // ---- laatst gespeeld ----
         recentLabel = TextView(this).apply {
-            text = "Continue playing"
+            text = T.continueLabel()
             heading(15f)
             setTextColor(C.TEXT)
             setPadding(dp(16), dp(6), dp(16), dp(6))
@@ -272,10 +272,10 @@ class LibraryActivity : AppCompatActivity() {
             tabViews[m] = tv
             tabs.addView(tv)
         }
-        tab(Mode.SYSTEMS, "🎮 Systems") { showSystems() }
-        tab(Mode.FAVORITES, "★ Favorites") { showFavorites() }
-        tab(Mode.COLLECTIONS, "📚 Collections") { showCollections() }
-        tab(Mode.SEARCH, "🔍 Search") { showSearch() }
+        tab(Mode.SYSTEMS, T.tabSystems()) { showSystems() }
+        tab(Mode.FAVORITES, T.tabFavorites()) { showFavorites() }
+        tab(Mode.COLLECTIONS, T.tabCollections()) { showCollections() }
+        tab(Mode.SEARCH, T.tabSearch()) { showSearch() }
 
         root.addView(bar)
         root.addView(search)
@@ -393,9 +393,10 @@ class LibraryActivity : AppCompatActivity() {
         }
         for ((l, _) in chars) {
             letterBar.addView(TextView(this).apply {
-                text = l
+                text = if (C.FANTASY) l.uppercase() else l
                 textSize = 10f
                 gravity = Gravity.CENTER
+                if (C.FANTASY) setTypeface(Typeface.SERIF, Typeface.BOLD)
                 setTextColor(C.ORANGE)
                 layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
             })
@@ -555,7 +556,7 @@ class LibraryActivity : AppCompatActivity() {
         query = ""
         setSearchText("")
         search.visibility = View.GONE
-        header("Favorites", false)
+        header(T.favorites(), false)
         highlightTab(Mode.FAVORITES)
         refreshRecent()
         setGamesView()
@@ -563,7 +564,7 @@ class LibraryActivity : AppCompatActivity() {
         games.addAll(Local.favorites(this))
         total = games.size
         gameAdapter.notifyDataSetChanged()
-        showStatus(if (games.isEmpty()) "☆  No favorites yet. Tap the star on a game." else null)
+        showStatus(if (games.isEmpty()) T.noFavorites() else null)
     }
 
     private fun showSearch() {
@@ -575,7 +576,7 @@ class LibraryActivity : AppCompatActivity() {
         query = ""
         setSearchText("")
         search.visibility = View.VISIBLE
-        header("Search", false)
+        header(T.search(), false)
         highlightTab(Mode.SEARCH)
         refreshRecent()
         setGamesView()
@@ -596,7 +597,7 @@ class LibraryActivity : AppCompatActivity() {
         query = ""
         setSearchText("")
         search.visibility = View.GONE
-        header("Collections", false)
+        header(T.collections(), false)
         highlightTab(Mode.COLLECTIONS)
         refreshRecent()
         recycler.setPadding(dp(8), dp(4), dp(8), dp(12))
@@ -742,10 +743,10 @@ class LibraryActivity : AppCompatActivity() {
     private fun showSurprise(g: Game) {
         if (isFinishing) return
         AlertDialog.Builder(this)
-            .setTitle("🎲  Surprise me")
-            .setMessage(g.name)
+            .setTitle(T.surpriseTitle())
+            .setMessage(T.surpriseText(g.name))
             .setPositiveButton("Open") { _, _ -> play(g) }
-            .setNeutralButton("Another") { _, _ -> surprise() }
+            .setNeutralButton(T.another()) { _, _ -> surprise() }
             .setNegativeButton("Close", null)
             .show()
     }
@@ -811,17 +812,17 @@ class LibraryActivity : AppCompatActivity() {
             if (saveIds.contains(g.id)) View.VISIBLE else View.GONE
         if (withStar && frame.childCount > 2) {
             val star = frame.getChildAt(1) as TextView
-            star.text = if (favIds.contains(g.id)) "★" else "☆"
+            star.text = if (favIds.contains(g.id)) T.starOn() else T.starOff()
             star.setOnClickListener {
                 val now = Local.toggleFavorite(this, g)
                 if (now) favIds.add(g.id) else favIds.remove(g.id)
-                star.text = if (now) "★" else "☆"
+                star.text = if (now) T.starOn() else T.starOff()
                 if (mode == Mode.FAVORITES && !now) {
                     val i = games.indexOfFirst { it.id == g.id }
                     if (i >= 0) {
                         games.removeAt(i)
                         gameAdapter.notifyItemRemoved(i)
-                        if (games.isEmpty()) showStatus("☆  No favorites yet. Tap the star on a game.")
+                        if (games.isEmpty()) showStatus(T.noFavorites())
                     }
                 }
             }
@@ -847,17 +848,18 @@ class LibraryActivity : AppCompatActivity() {
             }
             val name = TextView(this@LibraryActivity).apply {
                 heading(17f)
-                setTextColor(C.TEXT)
+                setTextColor(C.ON_CARD)
                 maxLines = 2
                 ellipsize = TextUtils.TruncateAt.END
             }
             val count = TextView(this@LibraryActivity).apply {
                 textSize = 13f
-                setTextColor(C.MUTED)
+                setTextColor(C.ON_CARD_MUTED)
             }
             card.addView(icon)
             card.addView(name)
             card.addView(count)
+            card.tileEffects()
             return object : RecyclerView.ViewHolder(card) {}
         }
 
@@ -870,7 +872,7 @@ class LibraryActivity : AppCompatActivity() {
             val url = if (p.slug.isNotBlank()) "$base/assets/platforms/${p.slug}.ico" else null
             Img.load(card.getChildAt(0) as ImageView, url, base, token)
             (card.getChildAt(1) as TextView).text = p.name
-            (card.getChildAt(2) as TextView).text = "${p.count} games"
+            (card.getChildAt(2) as TextView).text = "${p.count} ${T.unit()}"
             card.setOnClickListener { openPlatform(p) }
         }
     }
@@ -893,17 +895,18 @@ class LibraryActivity : AppCompatActivity() {
             }
             val name = TextView(this@LibraryActivity).apply {
                 heading(17f)
-                setTextColor(C.TEXT)
+                setTextColor(C.ON_CARD)
                 maxLines = 2
                 ellipsize = TextUtils.TruncateAt.END
             }
             val count = TextView(this@LibraryActivity).apply {
                 textSize = 13f
-                setTextColor(C.MUTED)
+                setTextColor(C.ON_CARD_MUTED)
             }
             card.addView(cover)
             card.addView(name)
             card.addView(count)
+            card.tileEffects()
             return object : RecyclerView.ViewHolder(card) {}
         }
 
@@ -913,7 +916,7 @@ class LibraryActivity : AppCompatActivity() {
             card.background = tileBg(accentFor(c.name), dp(18).toFloat())
             Img.load(card.getChildAt(0) as ImageView, c.coverUrl, base, token)
             (card.getChildAt(1) as TextView).text = c.name
-            (card.getChildAt(2) as TextView).text = "${c.count} games"
+            (card.getChildAt(2) as TextView).text = "${c.count} ${T.unit()}"
             card.setOnClickListener { openCollection(c) }
         }
     }
