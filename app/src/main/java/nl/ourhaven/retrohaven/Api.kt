@@ -93,10 +93,10 @@ object Api {
         return out.sortedBy { it.name.lowercase() }
     }
 
-    /** Geeft de games van een systeem, en het totaal. */
-    fun games(base: String, token: String, platformId: Int, offset: Int, limit: Int, search: String): Pair<List<Game>, Int> {
-        val sb = StringBuilder("/api/roms?platform_ids=$platformId&platform_id=$platformId")
-        sb.append("&limit=$limit&offset=$offset&order_by=name&order_dir=asc")
+    /** Geeft de games van een systeem (of van alle systemen als platformId leeg is), en het totaal. */
+    fun games(base: String, token: String, platformId: Int?, offset: Int, limit: Int, search: String): Pair<List<Game>, Int> {
+        val sb = StringBuilder("/api/roms?limit=$limit&offset=$offset&order_by=name&order_dir=asc")
+        if (platformId != null) sb.append("&platform_ids=$platformId&platform_id=$platformId")
         sb.append("&with_char_index=false&with_filter_values=false&with_rom_id_index=false&with_total=true")
         if (search.isNotBlank()) sb.append("&search_term=").append(java.net.URLEncoder.encode(search, "UTF-8"))
         val o = JSONObject(request(base, sb.toString(), token))

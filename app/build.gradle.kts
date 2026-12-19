@@ -11,8 +11,8 @@ android {
         applicationId = "nl.ourhaven.retrohaven"
         minSdk = 26
         targetSdk = 34
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 2
+        versionName = "0.2.0"
     }
 
     // Vaste (openbare) sleutel, zodat nieuwe builds over de oude heen te installeren zijn.
