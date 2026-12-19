@@ -45,8 +45,8 @@ class ContinueWidget : AppWidgetProvider() {
             val token = Store.token(ctx)
             val g = Local.recent(ctx).firstOrNull()
             if (g == null || token == null) {
-                views.setTextViewText(R.id.w_title, "Nog geen game gespeeld")
-                views.setTextViewText(R.id.w_hint, "Tik om Retro Haven te openen")
+                views.setTextViewText(R.id.w_title, "No game played yet")
+                views.setTextViewText(R.id.w_hint, "Tap to open Retro Haven")
                 views.setImageViewResource(R.id.w_cover, R.drawable.logo)
                 views.setOnClickPendingIntent(
                     R.id.w_root,
@@ -54,7 +54,7 @@ class ContinueWidget : AppWidgetProvider() {
                 )
             } else {
                 views.setTextViewText(R.id.w_title, g.name)
-                views.setTextViewText(R.id.w_hint, "Tik om verder te spelen")
+                views.setTextViewText(R.id.w_hint, "Tap to continue")
                 val bmp = Img.fetch(g.coverUrl, Store.base(ctx), token, 300)
                 if (bmp != null) views.setImageViewBitmap(R.id.w_cover, bmp)
                 else views.setImageViewResource(R.id.w_cover, R.drawable.logo)

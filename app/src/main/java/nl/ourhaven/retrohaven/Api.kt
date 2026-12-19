@@ -83,7 +83,7 @@ object Api {
     /** Wisselt de 8-cijferige koppelcode in voor een sleutel. */
     fun exchange(base: String, code: String): String {
         val text = request(base, "/api/client-tokens/exchange", null, "POST", JSONObject().put("code", code).toString())
-        return findToken(JSONTokener(text)) ?: throw ApiException(0, "Geen sleutel in het antwoord van de server")
+        return findToken(JSONTokener(text)) ?: throw ApiException(0, "No token in the server's response")
     }
 
     private fun JSONTokener(text: String): Any? = org.json.JSONTokener(text).nextValue()
@@ -224,7 +224,7 @@ object Api {
         val players = pick("player_count").joinToString(", ")
         return GameInfo(
             platform, year, date, pick("genres").joinToString(", "), size, summary,
-            if (players.isBlank()) "" else "$players spelers",
+            if (players.isBlank()) "" else "$players players",
             pick("age_ratings").take(4).joinToString(", "),
             pick("developers").joinToString(", "), pick("publishers").joinToString(", "),
             pick("companies").joinToString(", ")

@@ -37,7 +37,9 @@ class DetailActivity : AppCompatActivity() {
     private lateinit var loading: ProgressBar
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        Themes.apply(this)
         super.onCreate(savedInstanceState)
+        Themes.bars(this)
         val t = Store.token(this)
         val id = intent.getIntExtra("romId", -1)
         if (t == null || id < 0) {
@@ -53,9 +55,10 @@ class DetailActivity : AppCompatActivity() {
         // vaag, vergroot hoesje als achtergrond (vervaagd op Android 12 en hoger)
         val bg = ImageView(this).apply {
             scaleType = ImageView.ScaleType.CENTER_CROP
-            alpha = 0.35f
+            alpha = if (C.LIGHT) 0.22f else 0.35f
             if (Build.VERSION.SDK_INT >= 31) setRenderEffect(RenderEffect.createBlurEffect(60f, 60f, Shader.TileMode.CLAMP))
         }
+        bg.coverEffects()
         Img.load(bg, game.coverUrl, base, token)
         root.addView(bg, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
 
@@ -83,6 +86,7 @@ class DetailActivity : AppCompatActivity() {
             roundClip(dp(14).toFloat())
             layoutParams = LinearLayout.LayoutParams(dp(120), dp(162)).apply { marginEnd = dp(16) }
         }
+        cover.coverEffects()
         Img.load(cover, game.coverUrl, base, token)
         val titleCol = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -90,9 +94,8 @@ class DetailActivity : AppCompatActivity() {
         }
         titleCol.addView(TextView(this).apply {
             text = game.name
-            textSize = 26f
-            setTypeface(typeface, Typeface.BOLD)
-            setTextColor(Color.WHITE)
+            heading(26f)
+            setTextColor(C.TEXT)
         })
         metaLine = TextView(this).apply {
             textSize = 14f
@@ -113,22 +116,22 @@ class DetailActivity : AppCompatActivity() {
         val play = TextView(this).apply {
             text = "▶  Play"
             textSize = 16f
-            setTypeface(typeface, Typeface.BOLD)
-            setTextColor(Color.BLACK)
+            setTypeface(C.BODY, Typeface.BOLD)
+            setTextColor(C.PLAY_TEXT)
             gravity = Gravity.CENTER
-            background = roundBg(Color.WHITE, dp(24).toFloat())
-            setPadding(dp(24), 0, dp(24), 0)
+            background = roundBg(C.PLAY_BG, dp(24).toFloat())
+            setPadding(dp(20), 0, dp(20), 0)
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(48)).apply { marginEnd = dp(10) }
             setOnClickListener { start(false) }
         }
         loadBtn = TextView(this).apply {
-            text = "💾  Stand laden"
-            textSize = 15f
-            setTypeface(typeface, Typeface.BOLD)
-            setTextColor(Color.WHITE)
+            text = "💾  Load state"
+            textSize = 14f
+            setTypeface(C.BODY, Typeface.BOLD)
+            setTextColor(C.TEXT)
             gravity = Gravity.CENTER
-            background = roundBg(Color.argb(60, 255, 255, 255), dp(24).toFloat()).apply { setStroke(dp(1), Color.argb(120, 255, 255, 255)) }
-            setPadding(dp(20), 0, dp(20), 0)
+            background = roundBg(C.CHIP, dp(24).toFloat()).apply { setStroke(dp(1), C.OUTLINE) }
+            setPadding(dp(16), 0, dp(16), 0)
             visibility = View.GONE
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(48)).apply { marginEnd = dp(10) }
             setOnClickListener { start(true) }
@@ -137,7 +140,7 @@ class DetailActivity : AppCompatActivity() {
             textSize = 22f
             gravity = Gravity.CENTER
             setTextColor(C.YELLOW)
-            background = roundBg(Color.argb(60, 255, 255, 255), dp(24).toFloat()).apply { setStroke(dp(1), Color.argb(120, 255, 255, 255)) }
+            background = roundBg(C.CHIP, dp(24).toFloat()).apply { setStroke(dp(1), C.OUTLINE) }
             layoutParams = LinearLayout.LayoutParams(dp(48), dp(48))
             setOnClickListener {
                 Local.toggleFavorite(this@DetailActivity, game)
@@ -196,7 +199,7 @@ class DetailActivity : AppCompatActivity() {
                 loading.visibility = View.GONE
                 if (saves != null && saves.any) loadBtn.visibility = View.VISIBLE
                 if (info == null) {
-                    details.addView(note("Geen extra informatie gevonden in RomM."))
+                    details.addView(note("No extra information found in RomM."))
                     return@post
                 }
                 metaLine.text = listOf(info.platform, info.date.ifBlank { info.year }).filter { it.isNotBlank() }.joinToString("  ·  ")
@@ -204,25 +207,25 @@ class DetailActivity : AppCompatActivity() {
                     details.addView(TextView(this).apply {
                         text = info.summary
                         textSize = 14f
-                        setTextColor(Color.parseColor("#DAD7EA"))
+                        setTextColor(C.TEXT)
                         setLineSpacing(0f, 1.15f)
                         setPadding(0, dp(4), 0, dp(14))
                     })
                 }
-                addRow("SPELERS", info.players)
-                addRow("LEEFTIJD", info.ageRating)
+                addRow("PLAYERS", info.players)
+                addRow("AGE RATING", info.ageRating)
                 addRow("GENRES", info.genres)
                 if (info.developers.isNotBlank() || info.publishers.isNotBlank()) {
-                    addRow("ONTWIKKELAAR", info.developers)
-                    addRow("UITGEVER", info.publishers)
+                    addRow("DEVELOPER", info.developers)
+                    addRow("PUBLISHER", info.publishers)
                 } else {
-                    addRow("BEDRIJVEN", info.companies)
+                    addRow("COMPANIES", info.companies)
                 }
-                addRow("GROOTTE", info.size.takeIf { it != "0,0 MB" && it != "0.0 MB" } ?: "")
+                addRow("SIZE", info.size.takeIf { it != "0,0 MB" && it != "0.0 MB" } ?: "")
                 if (saves != null && saves.any) {
-                    addRow("BEWAARSTANDEN", "${saves.saves} saves, ${saves.states} states")
+                    addRow("SAVED STATES", "${saves.saves} saves, ${saves.states} states")
                 }
-                if (details.childCount == 0) details.addView(note("Geen extra informatie gevonden in RomM."))
+                if (details.childCount == 0) details.addView(note("No extra information found in RomM."))
             }
         }
     }
@@ -246,8 +249,8 @@ class DetailActivity : AppCompatActivity() {
         details.addView(TextView(this).apply {
             text = value
             textSize = 14f
-            setTextColor(Color.WHITE)
-            background = roundBg(Color.argb(45, 255, 255, 255), dp(10).toFloat())
+            setTextColor(C.TEXT)
+            background = roundBg(C.CHIP, dp(10).toFloat())
             setPadding(dp(12), dp(7), dp(12), dp(7))
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
         })

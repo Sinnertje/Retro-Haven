@@ -77,7 +77,9 @@ class LibraryActivity : AppCompatActivity() {
     private val collectionAdapter = CollectionAdapter()
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        Themes.apply(this)
         super.onCreate(savedInstanceState)
+        Themes.bars(this, C.BAR)
 
         val t = Store.token(this)
         if (t == null) {
@@ -114,8 +116,7 @@ class LibraryActivity : AppCompatActivity() {
         }
         title = TextView(this).apply {
             text = "Retro Haven"
-            textSize = 22f
-            setTypeface(typeface, Typeface.BOLD)
+            heading(22f)
             setTextColor(C.TEXT)
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
@@ -128,21 +129,11 @@ class LibraryActivity : AppCompatActivity() {
             setOnClickListener { surprise() }
         }
         val logout = TextView(this).apply {
-            text = "Uitloggen"
-            textSize = 14f
+            text = "⚙"
+            textSize = 22f
             setTextColor(C.MUTED)
-            setPadding(dp(12), dp(8), dp(12), dp(8))
-            setOnClickListener {
-                AlertDialog.Builder(this@LibraryActivity)
-                    .setMessage("Uitloggen en de koppeling met RomM verwijderen van deze telefoon?")
-                    .setPositiveButton("Uitloggen") { _, _ ->
-                        Store.clear(this@LibraryActivity)
-                        startActivity(Intent(this@LibraryActivity, LoginActivity::class.java))
-                        finish()
-                    }
-                    .setNegativeButton("Annuleren", null)
-                    .show()
-            }
+            setPadding(dp(10), dp(6), dp(12), dp(6))
+            setOnClickListener { showSettings() }
         }
         bar.addView(backBtn)
         bar.addView(logo)
@@ -152,11 +143,11 @@ class LibraryActivity : AppCompatActivity() {
 
         // ---- zoekveld ----
         search = EditText(this).apply {
-            hint = "Zoek een spel"
+            hint = "Search for a game"
             inputType = InputType.TYPE_CLASS_TEXT
             setSingleLine(true)
             setTextColor(C.TEXT)
-            setHintTextColor(Color.parseColor("#6B7076"))
+            setHintTextColor(C.MUTED)
             background = roundBg(C.CARD, dp(14).toFloat())
             setPadding(dp(16), dp(10), dp(16), dp(10))
             visibility = View.GONE
@@ -205,9 +196,8 @@ class LibraryActivity : AppCompatActivity() {
 
         // ---- laatst gespeeld ----
         recentLabel = TextView(this).apply {
-            text = "Verder spelen"
-            textSize = 15f
-            setTypeface(typeface, Typeface.BOLD)
+            text = "Continue playing"
+            heading(15f)
             setTextColor(C.TEXT)
             setPadding(dp(16), dp(6), dp(16), dp(6))
             visibility = View.GONE
@@ -239,7 +229,7 @@ class LibraryActivity : AppCompatActivity() {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
             visibility = View.GONE
-            background = roundBg(Color.argb(90, 0, 0, 0), dp(11).toFloat())
+            background = roundBg(C.SCRIM, dp(11).toFloat())
             layoutParams = FrameLayout.LayoutParams(dp(24), ViewGroup.LayoutParams.MATCH_PARENT, Gravity.END).apply {
                 setMargins(0, dp(8), dp(2), dp(8))
             }
@@ -268,7 +258,7 @@ class LibraryActivity : AppCompatActivity() {
         // ---- onderbalk met tabbladen ----
         val tabs = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            setBackgroundColor(Color.parseColor("#0C0A18"))
+            setBackgroundColor(C.BAR)
         }
         fun tab(m: Mode, label: String, action: () -> Unit) {
             val tv = TextView(this).apply {
@@ -282,10 +272,10 @@ class LibraryActivity : AppCompatActivity() {
             tabViews[m] = tv
             tabs.addView(tv)
         }
-        tab(Mode.SYSTEMS, "🎮 Systemen") { showSystems() }
-        tab(Mode.FAVORITES, "★ Favorieten") { showFavorites() }
-        tab(Mode.COLLECTIONS, "📚 Collecties") { showCollections() }
-        tab(Mode.SEARCH, "🔍 Zoeken") { showSearch() }
+        tab(Mode.SYSTEMS, "🎮 Systems") { showSystems() }
+        tab(Mode.FAVORITES, "★ Favorites") { showFavorites() }
+        tab(Mode.COLLECTIONS, "📚 Collections") { showCollections() }
+        tab(Mode.SEARCH, "🔍 Search") { showSearch() }
 
         root.addView(bar)
         root.addView(search)
@@ -349,6 +339,37 @@ class LibraryActivity : AppCompatActivity() {
         }
     }
 
+    private fun showSettings() {
+        AlertDialog.Builder(this)
+            .setItems(arrayOf("🎨  Theme: ${Themes.currentName(this)}", "Log out")) { _, which ->
+                when (which) {
+                    0 -> showThemes()
+                    1 -> AlertDialog.Builder(this)
+                        .setMessage("Log out and remove the RomM pairing from this phone?")
+                        .setPositiveButton("Log out") { _, _ ->
+                            Store.clear(this)
+                            startActivity(Intent(this, LoginActivity::class.java))
+                            finish()
+                        }
+                        .setNegativeButton("Cancel", null)
+                        .show()
+                }
+            }
+            .show()
+    }
+
+    private fun showThemes() {
+        AlertDialog.Builder(this)
+            .setTitle("Theme")
+            .setSingleChoiceItems(Themes.names.toTypedArray(), Themes.currentIndex(this)) { d, which ->
+                Themes.set(this, which)
+                d.dismiss()
+                recreate()
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
     private fun goBack() {
         when {
             mode == Mode.GAMES && currentCollection != null -> showCollections()
@@ -397,7 +418,7 @@ class LibraryActivity : AppCompatActivity() {
         val q = query
         val pid = current?.id
         val cid = currentCollection?.id
-        showStatus("Springen...", true)
+        showStatus("Jumping...", true)
         io.execute {
             try {
                 val acc = ArrayList<Game>()
@@ -424,7 +445,7 @@ class LibraryActivity : AppCompatActivity() {
                 main.post {
                     if (gen == generation) {
                         loading = false
-                        showStatus("Springen mislukt: ${e.message}")
+                        showStatus("Jump failed: ${e.message}")
                     }
                 }
             }
@@ -460,7 +481,7 @@ class LibraryActivity : AppCompatActivity() {
         for ((m, tv) in tabViews) {
             val on = m == active
             tv.setTextColor(if (on) C.ORANGE else C.MUTED)
-            tv.setTypeface(null, if (on) Typeface.BOLD else Typeface.NORMAL)
+            tv.typeface = Typeface.create(C.BODY, if (on) Typeface.BOLD else Typeface.NORMAL)
         }
     }
 
@@ -494,7 +515,7 @@ class LibraryActivity : AppCompatActivity() {
         recycler.layoutManager = GridLayoutManager(this, 2)
         recycler.adapter = platformAdapter
         refreshRecent()
-        showStatus(if (platforms.isEmpty()) "Systemen laden..." else null, platforms.isEmpty())
+        showStatus(if (platforms.isEmpty()) "Loading systems..." else null, platforms.isEmpty())
     }
 
     private fun loadPlatforms() {
@@ -505,21 +526,21 @@ class LibraryActivity : AppCompatActivity() {
                     platforms.clear()
                     platforms.addAll(list)
                     platformAdapter.notifyDataSetChanged()
-                    if (mode == Mode.SYSTEMS) showStatus(if (list.isEmpty()) "🎮  Geen systemen gevonden." else null)
+                    if (mode == Mode.SYSTEMS) showStatus(if (list.isEmpty()) "🎮  No systems found." else null)
                 }
             } catch (e: ApiException) {
                 main.post { handleError(e) }
             } catch (e: Exception) {
-                main.post { showStatus("Geen verbinding met de server: ${e.message}") }
+                main.post { showStatus("Can't reach the server: ${e.message}") }
             }
         }
     }
 
     private fun handleError(e: ApiException) {
         if (e.code == 401 || e.code == 403) {
-            showStatus("De koppeling werkt niet meer (fout ${e.code}). Log uit en koppel opnieuw.")
+            showStatus("The pairing no longer works (error ${e.code}). Log out and pair again.")
         } else {
-            showStatus("Fout van de server (${e.code}): ${e.message}")
+            showStatus("Server error (${e.code}): ${e.message}")
         }
     }
 
@@ -534,7 +555,7 @@ class LibraryActivity : AppCompatActivity() {
         query = ""
         setSearchText("")
         search.visibility = View.GONE
-        header("Favorieten", false)
+        header("Favorites", false)
         highlightTab(Mode.FAVORITES)
         refreshRecent()
         setGamesView()
@@ -542,7 +563,7 @@ class LibraryActivity : AppCompatActivity() {
         games.addAll(Local.favorites(this))
         total = games.size
         gameAdapter.notifyDataSetChanged()
-        showStatus(if (games.isEmpty()) "☆  Nog geen favorieten. Tik op de ster bij een game." else null)
+        showStatus(if (games.isEmpty()) "☆  No favorites yet. Tap the star on a game." else null)
     }
 
     private fun showSearch() {
@@ -554,13 +575,13 @@ class LibraryActivity : AppCompatActivity() {
         query = ""
         setSearchText("")
         search.visibility = View.VISIBLE
-        header("Zoeken", false)
+        header("Search", false)
         highlightTab(Mode.SEARCH)
         refreshRecent()
         setGamesView()
         games.clear()
         gameAdapter.notifyDataSetChanged()
-        showStatus("🔍  Typ minstens 2 letters om in alle systemen te zoeken.")
+        showStatus("🔍  Type at least 2 letters to search all systems.")
         search.requestFocus()
     }
 
@@ -575,7 +596,7 @@ class LibraryActivity : AppCompatActivity() {
         query = ""
         setSearchText("")
         search.visibility = View.GONE
-        header("Collecties", false)
+        header("Collections", false)
         highlightTab(Mode.COLLECTIONS)
         refreshRecent()
         recycler.setPadding(dp(8), dp(4), dp(8), dp(12))
@@ -583,10 +604,10 @@ class LibraryActivity : AppCompatActivity() {
         recycler.adapter = collectionAdapter
         if (collectionsLoaded) {
             collectionAdapter.notifyDataSetChanged()
-            showStatus(if (collections.isEmpty()) "📚  Nog geen collecties. Maak ze in RomM." else null)
+            showStatus(if (collections.isEmpty()) "📚  No collections yet. Create them in RomM." else null)
             return
         }
-        showStatus("Collecties laden...", true)
+        showStatus("Loading collections...", true)
         io.execute {
             try {
                 val list = Api.collections(base, token)
@@ -595,12 +616,12 @@ class LibraryActivity : AppCompatActivity() {
                     collections.addAll(list)
                     collectionsLoaded = true
                     collectionAdapter.notifyDataSetChanged()
-                    if (mode == Mode.COLLECTIONS) showStatus(if (list.isEmpty()) "📚  Nog geen collecties. Maak ze in RomM." else null)
+                    if (mode == Mode.COLLECTIONS) showStatus(if (list.isEmpty()) "📚  No collections yet. Create them in RomM." else null)
                 }
             } catch (e: ApiException) {
                 main.post { handleError(e) }
             } catch (e: Exception) {
-                main.post { showStatus("Geen verbinding met de server: ${e.message}") }
+                main.post { showStatus("Can't reach the server: ${e.message}") }
             }
         }
     }
@@ -644,10 +665,10 @@ class LibraryActivity : AppCompatActivity() {
         loading = false
         gameAdapter.notifyDataSetChanged()
         if (!canQuery()) {
-            showStatus(if (mode == Mode.SEARCH) "🔍  Typ minstens 2 letters om in alle systemen te zoeken." else null)
+            showStatus(if (mode == Mode.SEARCH) "🔍  Type at least 2 letters to search all systems." else null)
             return
         }
-        showStatus("Games laden...", true)
+        showStatus("Loading games...", true)
         loadMoreGames()
     }
 
@@ -675,12 +696,12 @@ class LibraryActivity : AppCompatActivity() {
                     }
                     loading = false
                     gameAdapter.notifyItemRangeInserted(start, items.size)
-                    showStatus(if (games.isEmpty()) "🎮  Geen games gevonden." else null)
+                    showStatus(if (games.isEmpty()) "🎮  No games found." else null)
                 }
             } catch (e: ApiException) {
                 main.post { if (gen == generation) { loading = false; handleError(e) } }
             } catch (e: Exception) {
-                main.post { if (gen == generation) { loading = false; showStatus("Geen verbinding met de server: ${e.message}") } }
+                main.post { if (gen == generation) { loading = false; showStatus("Can't reach the server: ${e.message}") } }
             }
         }
     }
@@ -700,7 +721,7 @@ class LibraryActivity : AppCompatActivity() {
         if (mode == Mode.FAVORITES) {
             val list = Local.favorites(this)
             if (list.isEmpty()) {
-                Toast.makeText(this, "Nog geen favorieten", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, "No favorites yet", Toast.LENGTH_SHORT).show()
                 return
             }
             showSurprise(list.random())
@@ -708,11 +729,11 @@ class LibraryActivity : AppCompatActivity() {
         }
         val pid = if (mode == Mode.GAMES) current?.id else null
         val cid = if (mode == Mode.GAMES) currentCollection?.id else null
-        Toast.makeText(this, "Even kiezen...", Toast.LENGTH_SHORT).show()
+        Toast.makeText(this, "Picking one...", Toast.LENGTH_SHORT).show()
         io.execute {
             val g = try { Api.randomGame(base, token, pid, cid) } catch (e: Exception) { null }
             main.post {
-                if (g == null) Toast.makeText(this, "Geen game gevonden", Toast.LENGTH_SHORT).show()
+                if (g == null) Toast.makeText(this, "No game found", Toast.LENGTH_SHORT).show()
                 else showSurprise(g)
             }
         }
@@ -721,11 +742,11 @@ class LibraryActivity : AppCompatActivity() {
     private fun showSurprise(g: Game) {
         if (isFinishing) return
         AlertDialog.Builder(this)
-            .setTitle("🎲  Verras me")
+            .setTitle("🎲  Surprise me")
             .setMessage(g.name)
-            .setPositiveButton("Openen") { _, _ -> play(g) }
-            .setNeutralButton("Nog een") { _, _ -> surprise() }
-            .setNegativeButton("Sluiten", null)
+            .setPositiveButton("Open") { _, _ -> play(g) }
+            .setNeutralButton("Another") { _, _ -> surprise() }
+            .setNegativeButton("Close", null)
             .show()
     }
 
@@ -743,6 +764,7 @@ class LibraryActivity : AppCompatActivity() {
             layoutParams = LinearLayout.LayoutParams(cellWidth, (cellWidth * 1.35f).toInt())
         }
         frame.addView(ImageView(this).apply {
+            coverEffects()
             scaleType = ImageView.ScaleType.CENTER_CROP
             layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         })
@@ -751,7 +773,7 @@ class LibraryActivity : AppCompatActivity() {
                 textSize = 18f
                 gravity = Gravity.CENTER
                 setTextColor(C.YELLOW)
-                background = roundBg(Color.argb(150, 0, 0, 0), dp(16).toFloat())
+                background = roundBg(C.SCRIM, dp(16).toFloat())
                 layoutParams = FrameLayout.LayoutParams(dp(32), dp(32), Gravity.TOP or Gravity.END).apply {
                     setMargins(0, dp(6), dp(6), 0)
                 }
@@ -762,7 +784,7 @@ class LibraryActivity : AppCompatActivity() {
             textSize = 13f
             gravity = Gravity.CENTER
             visibility = View.GONE
-            background = roundBg(Color.argb(150, 0, 0, 0), dp(12).toFloat())
+            background = roundBg(C.SCRIM, dp(12).toFloat())
             layoutParams = FrameLayout.LayoutParams(dp(26), dp(26), Gravity.BOTTOM or Gravity.START).apply {
                 setMargins(dp(6), 0, 0, dp(6))
             }
@@ -799,7 +821,7 @@ class LibraryActivity : AppCompatActivity() {
                     if (i >= 0) {
                         games.removeAt(i)
                         gameAdapter.notifyItemRemoved(i)
-                        if (games.isEmpty()) showStatus("☆  Nog geen favorieten. Tik op de ster bij een game.")
+                        if (games.isEmpty()) showStatus("☆  No favorites yet. Tap the star on a game.")
                     }
                 }
             }
@@ -824,8 +846,7 @@ class LibraryActivity : AppCompatActivity() {
                 layoutParams = LinearLayout.LayoutParams(dp(56), dp(56)).apply { bottomMargin = dp(10) }
             }
             val name = TextView(this@LibraryActivity).apply {
-                textSize = 17f
-                setTypeface(typeface, Typeface.BOLD)
+                heading(17f)
                 setTextColor(C.TEXT)
                 maxLines = 2
                 ellipsize = TextUtils.TruncateAt.END
@@ -844,10 +865,7 @@ class LibraryActivity : AppCompatActivity() {
             val p = platforms[pos]
             val card = h.itemView as LinearLayout
             val accent = accentFor(p.slug.ifBlank { p.name })
-            card.background = GradientDrawable(
-                GradientDrawable.Orientation.TL_BR,
-                intArrayOf(blend(accent, C.CARD, 0.42f), C.CARD)
-            ).apply { cornerRadius = dp(18).toFloat() }
+            card.background = tileBg(accent, dp(18).toFloat())
             // RomM bewaart het logo van een systeem als <slug>.ico; ontbreekt het, dan blijft de plek leeg.
             val url = if (p.slug.isNotBlank()) "$base/assets/platforms/${p.slug}.ico" else null
             Img.load(card.getChildAt(0) as ImageView, url, base, token)
@@ -874,8 +892,7 @@ class LibraryActivity : AppCompatActivity() {
                 layoutParams = LinearLayout.LayoutParams(dp(56), dp(56)).apply { bottomMargin = dp(10) }
             }
             val name = TextView(this@LibraryActivity).apply {
-                textSize = 17f
-                setTypeface(typeface, Typeface.BOLD)
+                heading(17f)
                 setTextColor(C.TEXT)
                 maxLines = 2
                 ellipsize = TextUtils.TruncateAt.END
@@ -893,10 +910,7 @@ class LibraryActivity : AppCompatActivity() {
         override fun onBindViewHolder(h: RecyclerView.ViewHolder, pos: Int) {
             val c = collections[pos]
             val card = h.itemView as LinearLayout
-            card.background = GradientDrawable(
-                GradientDrawable.Orientation.TL_BR,
-                intArrayOf(blend(accentFor(c.name), C.CARD, 0.42f), C.CARD)
-            ).apply { cornerRadius = dp(18).toFloat() }
+            card.background = tileBg(accentFor(c.name), dp(18).toFloat())
             Img.load(card.getChildAt(0) as ImageView, c.coverUrl, base, token)
             (card.getChildAt(1) as TextView).text = c.name
             (card.getChildAt(2) as TextView).text = "${c.count} games"

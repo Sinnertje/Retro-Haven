@@ -9,3 +9,6 @@ Eigen Android-app voor RomM (https://games.ourhaven.nl).
 
 Bouwen: op GitHub tabblad Actions > Build Android > Run workflow. De APK staat daarna bij Releases.
 De ondertekeningssleutel in `app/retro-haven.keystore` is bewust openbaar, zodat nieuwe builds over de oude heen te installeren zijn.
+
+## Lettertype
+De pixel-koppen in de thema's Retro Arcade en Game Boy gebruiken "Press Start 2P" (SIL Open Font License 1.1, The Press Start 2P Project Authors), bestand `app/src/main/res/font/press_start_2p.ttf`.

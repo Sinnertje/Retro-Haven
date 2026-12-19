@@ -52,6 +52,7 @@ class PlayerActivity : AppCompatActivity() {
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
+        Themes.load(this)
         super.onCreate(savedInstanceState)
 
         val base = Store.base(this)
@@ -128,7 +129,7 @@ class PlayerActivity : AppCompatActivity() {
                 if (hasSave) {
                     if (!hintShown) {
                         hintShown = true
-                        Toast.makeText(this@PlayerActivity, "Kies een stand (of een nieuw spel) en tik op Play", Toast.LENGTH_LONG).show()
+                        Toast.makeText(this@PlayerActivity, "Pick a saved state (or a new game) and tap Play", Toast.LENGTH_LONG).show()
                         main.postDelayed({ hideOverlay() }, 700)
                     }
                     return
@@ -191,9 +192,9 @@ class PlayerActivity : AppCompatActivity() {
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
                 AlertDialog.Builder(this@PlayerActivity)
-                    .setMessage("Spel afsluiten?")
-                    .setPositiveButton("Afsluiten") { _, _ -> finish() }
-                    .setNegativeButton("Verder spelen", null)
+                    .setMessage("Quit the game?")
+                    .setPositiveButton("Quit") { _, _ -> finish() }
+                    .setNegativeButton("Keep playing", null)
                     .show()
             }
         })
@@ -233,7 +234,7 @@ class PlayerActivity : AppCompatActivity() {
             layoutParams = LinearLayout.LayoutParams(dp(30), dp(30)).apply { topMargin = dp(18) }
         })
         col.addView(TextView(this).apply {
-            text = "Spel laden..."
+            text = "Loading game..."
             textSize = 14f
             setTextColor(C.MUTED)
             setPadding(0, dp(8), 0, 0)
@@ -264,25 +265,25 @@ class PlayerActivity : AppCompatActivity() {
 
     private fun showMenu() {
         val orientationName = when (orientationChoice) {
-            1 -> "Liggend"
-            2 -> "Rechtop"
-            else -> "Automatisch"
+            1 -> "Landscape"
+            2 -> "Portrait"
+            else -> "Auto"
         }
         val items = arrayOf(
-            "Geluid: " + if (soundOn) "aan (tik om uit te zetten)" else "uit (tik om aan te zetten)",
-            "Scherm: $orientationName (tik om te wisselen)",
-            "💾  Stand opslaan",
-            "⏪  Laatste stand laden",
-            "DS-schermindeling...",
-            "Spel afsluiten"
+            "Sound: " + if (soundOn) "on (tap to turn off)" else "off (tap to turn on)",
+            "Screen: $orientationName (tap to change)",
+            "💾  Save state",
+            "⏪  Load latest state",
+            "DS screen layout...",
+            "Quit game"
         )
         AlertDialog.Builder(this)
             .setItems(items) { _, which ->
                 when (which) {
                     0 -> toggleSound()
                     1 -> nextOrientation()
-                    2 -> clickEmulatorButton("save", "Stand wordt opgeslagen")
-                    3 -> clickEmulatorButton("load", "Laatste stand wordt geladen")
+                    2 -> clickEmulatorButton("save", "Saving state")
+                    3 -> clickEmulatorButton("load", "Loading latest state")
                     4 -> showDsLayout()
                     5 -> finish()
                 }
@@ -313,7 +314,7 @@ class PlayerActivity : AppCompatActivity() {
             val ok = r?.contains("ok") == true
             Toast.makeText(
                 this,
-                if (ok) okText else "Knop niet gevonden. Gebruik het menu van de speler zelf.",
+                if (ok) okText else "Button not found. Use the player's own menu.",
                 Toast.LENGTH_SHORT
             ).show()
             if (ok && kind == "save") Local.setHasSave(this, romId, true)
@@ -322,10 +323,10 @@ class PlayerActivity : AppCompatActivity() {
 
     /** Wisselt de schermindeling van Nintendo DS-games (twee schermen boven elkaar, naast elkaar, of een enkel scherm). */
     private fun showDsLayout() {
-        val names = arrayOf("Boven en onder", "Naast elkaar", "Alleen bovenscherm", "Alleen onderscherm")
+        val names = arrayOf("Top and bottom", "Side by side", "Top screen only", "Bottom screen only")
         val values = arrayOf("Top/Bottom", "Left/Right", "Top Only", "Bottom Only")
         AlertDialog.Builder(this)
-            .setTitle("DS-schermindeling")
+            .setTitle("DS screen layout")
             .setItems(names) { _, which ->
                 val js = """
                     (function(v) {
@@ -342,7 +343,7 @@ class PlayerActivity : AppCompatActivity() {
                     val ok = r?.contains("ok") == true
                     Toast.makeText(
                         this,
-                        if (ok) "Schermindeling aangepast" else "Dat lukte niet. Probeer het via het instellingenmenu van de speler.",
+                        if (ok) "Screen layout changed" else "That didn't work. Try the player's own settings menu.",
                         Toast.LENGTH_SHORT
                     ).show()
                 }

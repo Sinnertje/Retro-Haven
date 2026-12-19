@@ -23,7 +23,9 @@ class LoginActivity : AppCompatActivity() {
     private val main = Handler(Looper.getMainLooper())
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        Themes.apply(this)
         super.onCreate(savedInstanceState)
+        Themes.bars(this)
 
         val col = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -38,54 +40,53 @@ class LoginActivity : AppCompatActivity() {
         })
         col.addView(TextView(this).apply {
             text = "Retro Haven"
-            textSize = 30f
-            setTypeface(typeface, Typeface.BOLD)
+            heading(30f)
             setTextColor(C.TEXT)
         })
         col.addView(TextView(this).apply {
-            text = "Koppel de app met je RomM-account."
+            text = "Pair the app with your RomM account."
             textSize = 16f
             setTextColor(C.MUTED)
             setPadding(0, dp(4), 0, dp(20))
         })
 
         col.addView(TextView(this).apply {
-            text = "1. Open RomM in je browser en log in.\n" +
-                "2. Ga naar Instellingen > Client API Tokens en maak een token (laat de vinkjes staan, " +
-                "behalve die onder Administration).\n" +
-                "3. Druk bij het token op Pair. Je krijgt een code van 8 cijfers (5 minuten geldig).\n" +
-                "4. Vul die code hieronder in."
+            text = "1. Open RomM in your browser and log in.\n" +
+                "2. Go to Settings > Client API Tokens and create a token (leave the checkboxes on, " +
+                "except the ones under Administration).\n" +
+                "3. Press Pair next to the token. You get an 8-digit code (valid for 5 minutes).\n" +
+                "4. Enter that code below."
             textSize = 14f
-            setTextColor(Color.parseColor("#C8CCD0"))
+            setTextColor(C.TEXT)
             setPadding(0, 0, 0, dp(20))
         })
 
-        val urlField = field("Adres van RomM", Store.base(this), InputType.TYPE_TEXT_VARIATION_URI)
-        val codeField = field("Koppelcode (8 cijfers)", "", InputType.TYPE_CLASS_TEXT)
+        val urlField = field("RomM address", Store.base(this), InputType.TYPE_TEXT_VARIATION_URI)
+        val codeField = field("Pairing code (8 digits)", "", InputType.TYPE_CLASS_TEXT)
         val status = TextView(this).apply {
             textSize = 14f
             setTextColor(C.ERROR)
             setPadding(0, dp(12), 0, dp(12))
         }
         val button = Button(this).apply {
-            text = "Koppelen"
-            setTextColor(Color.BLACK)
-            background = roundBg(C.ORANGE, dp(24).toFloat())
+            text = "Pair"
+            setTextColor(C.PLAY_TEXT)
+            background = roundBg(C.PLAY_BG, dp(24).toFloat())
         }
 
         button.setOnClickListener {
             val base = urlField.text.toString().trim().trimEnd('/')
             val code = codeField.text.toString().trim()
             if (!base.startsWith("https://")) {
-                status.text = "Het adres moet met https:// beginnen."
+                status.text = "The address must start with https://"
                 return@setOnClickListener
             }
             if (code.length < 6) {
-                status.text = "Vul de koppelcode in."
+                status.text = "Enter the pairing code."
                 return@setOnClickListener
             }
             status.setTextColor(C.MUTED)
-            status.text = "Bezig met koppelen..."
+            status.text = "Pairing..."
             button.isEnabled = false
             io.execute {
                 try {
@@ -98,13 +99,13 @@ class LoginActivity : AppCompatActivity() {
                 } catch (e: ApiException) {
                     main.post {
                         status.setTextColor(C.ERROR)
-                        status.text = if (e.code == 0) e.message else "Koppelen mislukt (fout ${e.code}). Is de code nog geldig?"
+                        status.text = if (e.code == 0) e.message else "Pairing failed (error ${e.code}). Is the code still valid?"
                         button.isEnabled = true
                     }
                 } catch (e: Exception) {
                     main.post {
                         status.setTextColor(C.ERROR)
-                        status.text = "Geen verbinding met de server: ${e.message}"
+                        status.text = "Can't reach the server: ${e.message}"
                         button.isEnabled = true
                     }
                 }
@@ -128,7 +129,7 @@ class LoginActivity : AppCompatActivity() {
         setText(value)
         inputType = type
         setTextColor(C.TEXT)
-        setHintTextColor(Color.parseColor("#6B7076"))
+        setHintTextColor(C.MUTED)
         gravity = Gravity.START
         setSingleLine(true)
         layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
