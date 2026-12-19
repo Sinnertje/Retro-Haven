@@ -1,6 +1,7 @@
 package nl.ourhaven.retrohaven
 
 import android.annotation.SuppressLint
+import android.content.Context
 import android.content.pm.ActivityInfo
 import android.content.res.ColorStateList
 import android.graphics.Color
@@ -9,6 +10,10 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.os.VibratorManager
+import android.webkit.JavascriptInterface
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -49,6 +54,27 @@ class PlayerActivity : AppCompatActivity() {
     private var startedAt = 0L
     private var romId = -1
     private var hintShown = false
+    private var game: Game? = null
+    private var tickStart = 0L
+    private var fastForward = false
+    private var quitting = false
+
+    /** Kleine brug naar het webvenster: laat de telefoon trillen als een aanraakknop wordt ingedrukt. */
+    inner class Bridge {
+        @JavascriptInterface
+        fun vibrate() {
+            try {
+                val v: Vibrator = if (Build.VERSION.SDK_INT >= 31) {
+                    (getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as VibratorManager).defaultVibrator
+                } else {
+                    getSystemService(Context.VIBRATOR_SERVICE) as Vibrator
+                }
+                v.vibrate(VibrationEffect.createOneShot(14, VibrationEffect.DEFAULT_AMPLITUDE))
+            } catch (e: Exception) {
+                // geen trilmotor: niets doen
+            }
+        }
+    }
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -68,6 +94,7 @@ class PlayerActivity : AppCompatActivity() {
         // Staat er al een bewaarstand? Dan drukken we niet zelf op Play, zodat de keuzelijst van RomM zichtbaar blijft.
         val hasSave = if (intent.hasExtra("hasSave")) intent.getBooleanExtra("hasSave", false) else Local.hasSave(this, romId)
 
+        game = Game(romId, gameName, coverUrl, intent.getIntExtra("pid", -1))
         if (savedInstanceState == null) {
             Local.addRecent(this, Game(romId, gameName, coverUrl, intent.getIntExtra("pid", -1)))
             ContinueWidget.refresh(this)
@@ -121,11 +148,13 @@ class PlayerActivity : AppCompatActivity() {
             mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
         }
 
+        web.addJavascriptInterface(Bridge(), "RHBridge")
         web.webChromeClient = WebChromeClient()
         web.webViewClient = object : WebViewClient() {
             // Zodra de spelpagina geladen is: de Play-knop van RomM zelf indrukken (een keer, maximaal 20 seconden zoeken).
             override fun onPageFinished(view: WebView, url: String?) {
                 if (url == null || !url.contains("/ejs")) return
+                applyTouchPrefs()
                 if (hasSave) {
                     if (!hintShown) {
                         hintShown = true
@@ -191,9 +220,10 @@ class PlayerActivity : AppCompatActivity() {
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
+                val auto = Local.getInt(this@PlayerActivity, "autosave", 1) == 1
                 AlertDialog.Builder(this@PlayerActivity)
-                    .setMessage("Quit the game?")
-                    .setPositiveButton("Quit") { _, _ -> finish() }
+                    .setMessage(if (auto) "Quit the game? Your progress is saved automatically." else "Quit the game?")
+                    .setPositiveButton("Quit") { _, _ -> quitGame() }
                     .setNegativeButton("Keep playing", null)
                     .show()
             }
@@ -273,6 +303,8 @@ class PlayerActivity : AppCompatActivity() {
     private fun hideOverlay() {
         if (overlayGone) return
         overlayGone = true
+        startTick()
+        applyTouchPrefs()
         overlay.animate().alpha(0f).setDuration(300).withEndAction { overlay.visibility = View.GONE }.start()
     }
 
@@ -284,12 +316,16 @@ class PlayerActivity : AppCompatActivity() {
             2 -> "Portrait"
             else -> "Auto"
         }
+        val auto = Local.getInt(this, "autosave", 1) == 1
         val items = arrayOf(
             "Sound: " + if (soundOn) "on (tap to turn off)" else "off (tap to turn on)",
             "Screen: $orientationName (tap to change)",
             "💾  Save state",
             "⏪  Load latest state",
+            "⏩  Fast forward: " + if (fastForward) "on (tap to turn off)" else "off (tap to turn on)",
+            "🎮  Touch buttons...",
             "DS screen layout...",
+            "Auto-save when quitting: " + if (auto) "on" else "off",
             "Quit game"
         )
         AlertDialog.Builder(this)
@@ -299,15 +335,130 @@ class PlayerActivity : AppCompatActivity() {
                     1 -> nextOrientation()
                     2 -> clickEmulatorButton("save", "Saving state")
                     3 -> clickEmulatorButton("load", "Loading latest state")
-                    4 -> showDsLayout()
-                    5 -> finish()
+                    4 -> toggleFastForward()
+                    5 -> showTouchSettings()
+                    6 -> showDsLayout()
+                    7 -> {
+                        Local.setInt(this, "autosave", if (auto) 0 else 1)
+                        Toast.makeText(this, if (auto) "Auto-save is off" else "Auto-save is on", Toast.LENGTH_SHORT).show()
+                    }
+                    8 -> quitGame()
                 }
             }
             .show()
     }
 
+    /** Sluit het spel af. Staat auto-save aan, dan wordt eerst een bewaarstand gemaakt. */
+    private fun quitGame() {
+        if (quitting) return
+        if (Local.getInt(this, "autosave", 1) == 1 && overlayGone) {
+            quitting = true
+            Toast.makeText(this, "Saving state...", Toast.LENGTH_SHORT).show()
+            clickEmulatorButton("save", null) { ok ->
+                if (ok) main.postDelayed({ finish() }, 1500) else finish()
+            }
+        } else {
+            finish()
+        }
+    }
+
+    private fun toggleFastForward() {
+        val want = !fastForward
+        val js = """
+            (function(on) {
+              try {
+                var e = window.EJS_emulator;
+                if (!e) return 'none';
+                var gm = e.gameManager;
+                if (gm && gm.toggleFastForward) {
+                  if (gm.setFastForwardRatio) gm.setFastForwardRatio(3);
+                  gm.toggleFastForward(on ? 1 : 0);
+                  return 'ok';
+                }
+                if (e.changeSettingOption) {
+                  e.changeSettingOption('fastForward', on ? 'enabled' : 'disabled');
+                  return 'ok';
+                }
+              } catch (err) {}
+              return 'none';
+            })($want);
+        """.trimIndent()
+        web.evaluateJavascript(js) { r ->
+            if (r?.contains("ok") == true) {
+                fastForward = want
+                Toast.makeText(this, if (want) "Fast forward on" else "Fast forward off", Toast.LENGTH_SHORT).show()
+            } else {
+                Toast.makeText(this, "Fast forward isn't available for this game", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    private fun showTouchSettings() {
+        val opacity = Local.getInt(this, "btn_opacity", 100)
+        val vib = Local.getInt(this, "btn_vibrate", 1) == 1
+        AlertDialog.Builder(this)
+            .setTitle("Touch buttons")
+            .setItems(
+                arrayOf(
+                    "Button opacity: $opacity% (tap to change)",
+                    "Vibrate on touch: " + if (vib) "on (tap to turn off)" else "off (tap to turn on)"
+                )
+            ) { _, which ->
+                if (which == 0) {
+                    val next = when (opacity) {
+                        100 -> 70
+                        70 -> 40
+                        else -> 100
+                    }
+                    Local.setInt(this, "btn_opacity", next)
+                    Toast.makeText(this, "Button opacity: $next%", Toast.LENGTH_SHORT).show()
+                } else {
+                    Local.setInt(this, "btn_vibrate", if (vib) 0 else 1)
+                    Toast.makeText(this, if (vib) "Vibration off" else "Vibration on", Toast.LENGTH_SHORT).show()
+                }
+                applyTouchPrefs()
+            }
+            .setNegativeButton("Close", null)
+            .show()
+    }
+
+    /** Zet de doorzichtigheid van de aanraakknoppen en de trilfunctie in de speler. */
+    private fun applyTouchPrefs() {
+        val op = Local.getInt(this, "btn_opacity", 100) / 100f
+        val vib = Local.getInt(this, "btn_vibrate", 1)
+        val js = """
+            (function(op, vib) {
+              var st = document.getElementById('rh-style');
+              if (!st) { st = document.createElement('style'); st.id = 'rh-style'; document.head.appendChild(st); }
+              st.textContent = '.ejs_virtualGamepad_parent{opacity:' + op + ' !important;}';
+              window.__rhVib = vib;
+              if (!window.__rhVibHook) {
+                window.__rhVibHook = true;
+                document.addEventListener('touchstart', function(e) {
+                  if (!window.__rhVib || !window.RHBridge) return;
+                  var t = e.target;
+                  if (!t || !t.closest) return;
+                  var p = t.closest('.ejs_virtualGamepad_parent');
+                  if (p && t !== p) window.RHBridge.vibrate();
+                }, true);
+              }
+            })($op, $vib);
+        """.trimIndent()
+        web.evaluateJavascript(js, null)
+    }
+
+    private fun startTick() {
+        if (overlayGone && tickStart == 0L) tickStart = System.currentTimeMillis()
+    }
+
+    private fun stopTick() {
+        val g = game
+        if (tickStart > 0L && g != null) Local.addPlayTime(this, g, System.currentTimeMillis() - tickStart)
+        tickStart = 0L
+    }
+
     /** Drukt op een knop van de speler zelf (Save State / Load Latest State). Dit hangt af van hoe RomM de pagina opbouwt. */
-    private fun clickEmulatorButton(kind: String, okText: String) {
+    private fun clickEmulatorButton(kind: String, okText: String?, onDone: ((Boolean) -> Unit)? = null) {
         val wants = if (kind == "save") "['save state','savestate']" else "['load latest','load state','loadstate']"
         val js = """
             (function() {
@@ -327,12 +478,15 @@ class PlayerActivity : AppCompatActivity() {
         """.trimIndent().replace("__WANTS__", wants)
         web.evaluateJavascript(js) { r ->
             val ok = r?.contains("ok") == true
-            Toast.makeText(
-                this,
-                if (ok) okText else "Button not found. Use the player's own menu.",
-                Toast.LENGTH_SHORT
-            ).show()
+            if (okText != null) {
+                Toast.makeText(
+                    this,
+                    if (ok) okText else "Button not found. Use the player's own menu.",
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
             if (ok && kind == "save") Local.setHasSave(this, romId, true)
+            onDone?.invoke(ok)
         }
     }
 
@@ -391,12 +545,14 @@ class PlayerActivity : AppCompatActivity() {
 
     override fun onPause() {
         super.onPause()
-        web.onPause()
+        stopTick()
+        if (::web.isInitialized) web.onPause()
     }
 
     override fun onResume() {
         super.onResume()
-        web.onResume()
+        if (::web.isInitialized) web.onResume()
+        startTick()
     }
 
     override fun onDestroy() {

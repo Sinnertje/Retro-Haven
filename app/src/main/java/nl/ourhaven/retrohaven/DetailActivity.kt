@@ -223,6 +223,7 @@ class DetailActivity : AppCompatActivity() {
                     addRow("COMPANIES", info.companies)
                 }
                 addRow("SIZE", info.size.takeIf { it != "0,0 MB" && it != "0.0 MB" } ?: "")
+                addRow("PLAY TIME", Local.playTimeOf(this, game.id).let { if (it > 0) Local.formatTime(it) else "" })
                 if (saves != null && saves.any) {
                     addRow("SAVED STATES", "${saves.saves} saves, ${saves.states} states")
                 }

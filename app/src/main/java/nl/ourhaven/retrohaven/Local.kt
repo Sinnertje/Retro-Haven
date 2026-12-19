@@ -81,4 +81,51 @@ object Local {
     fun setHiddenPlatforms(c: Context, ids: Set<Int>) {
         p(c).edit().putStringSet("hidden_platforms", ids.map { it.toString() }.toSet()).apply()
     }
+
+    // ---------- speeltijd (alleen op deze telefoon) ----------
+
+    private fun readPlay(c: Context): JSONObject =
+        try { JSONObject(p(c).getString("playtime", "{}") ?: "{}") } catch (e: Exception) { JSONObject() }
+
+    /** Telt speeltijd op bij een game (onder 10 seconden telt niet mee). */
+    fun addPlayTime(c: Context, g: Game, ms: Long) {
+        if (ms < 10_000) return
+        val o = readPlay(c)
+        val key = g.id.toString()
+        val old = o.optJSONObject(key)
+        val total = (old?.optLong("ms", 0L) ?: 0L) + ms
+        o.put(
+            key,
+            JSONObject().put("id", g.id).put("name", g.name).put("cover", g.coverUrl ?: "").put("pid", g.platformId).put("ms", total)
+        )
+        p(c).edit().putString("playtime", o.toString()).apply()
+    }
+
+    /** Alle games met speeltijd, meest gespeeld eerst. */
+    fun playTimes(c: Context): List<Pair<Game, Long>> {
+        val o = readPlay(c)
+        val out = ArrayList<Pair<Game, Long>>()
+        val keys = o.keys()
+        while (keys.hasNext()) {
+            val e = o.optJSONObject(keys.next()) ?: continue
+            val cover = e.optString("cover", "")
+            out.add(Game(e.optInt("id"), e.optString("name"), if (cover.isBlank()) null else cover, e.optInt("pid", -1)) to e.optLong("ms", 0L))
+        }
+        return out.sortedByDescending { it.second }
+    }
+
+    fun playTimeOf(c: Context, id: Int): Long = readPlay(c).optJSONObject(id.toString())?.optLong("ms", 0L) ?: 0L
+
+    fun formatTime(ms: Long): String {
+        val min = ms / 60_000
+        return if (min < 60) "${maxOf(min, 1)} min" else "${min / 60} h ${min % 60} min"
+    }
+
+    // ---------- kleine instellingen ----------
+
+    fun getInt(c: Context, key: String, def: Int): Int = p(c).getInt(key, def)
+
+    fun setInt(c: Context, key: String, value: Int) {
+        p(c).edit().putInt(key, value).apply()
+    }
 }

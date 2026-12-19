@@ -105,9 +105,10 @@ object Api {
     /** Geeft een stuk van de games van een systeem of collectie (of van alles als beide leeg zijn), het totaal en de letter-index. */
     fun games(
         base: String, token: String, platformId: Int?, collectionId: Int?,
-        offset: Int, limit: Int, search: String, withChars: Boolean = false
+        offset: Int, limit: Int, search: String, withChars: Boolean = false,
+        orderBy: String = "name", orderDir: String = "asc"
     ): Page {
-        val sb = StringBuilder("/api/roms?limit=$limit&offset=$offset&order_by=name&order_dir=asc")
+        val sb = StringBuilder("/api/roms?limit=$limit&offset=$offset&order_by=$orderBy&order_dir=$orderDir")
         if (platformId != null) sb.append("&platform_ids=$platformId&platform_id=$platformId")
         if (collectionId != null) sb.append("&collection_id=$collectionId")
         sb.append("&with_char_index=$withChars&with_filter_values=false&with_rom_id_index=false&with_total=true")

@@ -46,11 +46,32 @@ class LibraryActivity : AppCompatActivity() {
     private lateinit var statusRow: LinearLayout
     private lateinit var spinner: ProgressBar
     private lateinit var statusText: TextView
-    private lateinit var recentLabel: TextView
+    private lateinit var railRow: LinearLayout
+    private lateinit var railHint: TextView
+    private val railChips = ArrayList<TextView>()
+    private lateinit var optionsRow: LinearLayout
+    private lateinit var sortChip: TextView
+    private lateinit var filterChip: TextView
+    private lateinit var viewChip: TextView
     private lateinit var recentList: RecyclerView
     private lateinit var recycler: RecyclerView
     private lateinit var letterBar: LinearLayout
     private val tabViews = HashMap<Mode, TextView>()
+    private val tabIcons = HashMap<Mode, NavIcon>()
+    private val tabPills = HashMap<Mode, View>()
+
+    private val sortNames = arrayOf("Name A–Z", "Name Z–A", "Newest release", "Oldest release", "Recently added")
+    private val sortKeys = arrayOf("name", "name", "first_release_date", "first_release_date", "created_at")
+    private val sortDirs = arrayOf("asc", "desc", "desc", "asc", "desc")
+    private val filterNames = arrayOf("All games", "Favorites only", "With saved state")
+    private val viewNames = arrayOf("Grid (3)", "Grid (2)", "List")
+    private var sortIdx = 0
+    private var filterIdx = 0
+    private var viewMode = 0
+    private var railTab = 0
+    private val newGames = mutableListOf<Game>()
+    private var newLoadedAt = 0L
+    private var newLoading = false
 
     private var mode = Mode.SYSTEMS
     private val platforms = mutableListOf<Platform>()
@@ -92,6 +113,9 @@ class LibraryActivity : AppCompatActivity() {
         }
         token = t
         base = Store.base(this)
+        sortIdx = Local.getInt(this, "sort", 0).coerceIn(0, sortNames.size - 1)
+        viewMode = Local.getInt(this, "view", 0).coerceIn(0, 2)
+        railTab = if (Local.recent(this).isEmpty()) 1 else 0
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -197,12 +221,51 @@ class LibraryActivity : AppCompatActivity() {
             addView(statusText)
         }
 
-        // ---- laatst gespeeld ----
-        recentLabel = TextView(this).apply {
-            text = T.continueLabel()
-            heading(15f)
+        // ---- opties voor de lijst met games (sorteren, filteren, weergave) ----
+        fun optChip(action: () -> Unit) = TextView(this).apply {
+            textSize = 12.5f
             setTextColor(C.TEXT)
-            setPadding(dp(16), dp(6), dp(16), dp(6))
+            background = roundBg(C.CHIP, dp(16).toFloat())
+            setPadding(dp(12), dp(6), dp(12), dp(6))
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(8) }
+            setOnClickListener { action() }
+        }
+        sortChip = optChip { showSortMenu() }
+        filterChip = optChip { showFilterMenu() }
+        viewChip = optChip { cycleView() }
+        optionsRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(dp(12), dp(2), dp(12), dp(8))
+            visibility = View.GONE
+            addView(sortChip)
+            addView(filterChip)
+            addView(viewChip)
+        }
+
+        // ---- balk boven het systemenscherm: Continue / New / Most played ----
+        railRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(dp(12), dp(6), dp(12), dp(6))
+            visibility = View.GONE
+        }
+        for ((i, n) in listOf("Continue", "New", "Most played").withIndex()) {
+            val chip = TextView(this).apply {
+                text = n
+                textSize = 13f
+                setPadding(dp(14), dp(7), dp(14), dp(7))
+                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(8) }
+                setOnClickListener {
+                    railTab = i
+                    refreshRecent()
+                }
+            }
+            railChips.add(chip)
+            railRow.addView(chip)
+        }
+        railHint = TextView(this).apply {
+            textSize = 13f
+            setTextColor(C.MUTED)
+            setPadding(dp(16), dp(2), dp(16), dp(10))
             visibility = View.GONE
         }
         recentList = RecyclerView(this).apply {
@@ -258,32 +321,50 @@ class LibraryActivity : AppCompatActivity() {
             addView(letterBar)
         }
 
-        // ---- onderbalk met tabbladen ----
+        // ---- onderbalk met tabbladen: getekend icoon boven het label, de actieve tab heeft een pil ----
         val tabs = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             setBackgroundColor(C.BAR)
+            setPadding(dp(6), dp(6), dp(6), dp(8))
         }
-        fun tab(m: Mode, label: String, action: () -> Unit) {
+        fun tab(m: Mode, kind: Int, label: String, action: () -> Unit) {
+            val icon = NavIcon(this, kind)
+            tabIcons[m] = icon
+            val pill = FrameLayout(this).apply {
+                layoutParams = LinearLayout.LayoutParams(dp(62), dp(32))
+                addView(icon, FrameLayout.LayoutParams(dp(22), dp(22), Gravity.CENTER))
+            }
+            tabPills[m] = pill
             val tv = TextView(this).apply {
                 text = label
-                textSize = 12.5f
+                textSize = 11.5f
+                maxLines = 1
                 gravity = Gravity.CENTER
-                setPadding(0, dp(14), 0, dp(14))
-                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-                setOnClickListener { action() }
+                setPadding(0, dp(3), 0, 0)
             }
             tabViews[m] = tv
-            tabs.addView(tv)
+            val col = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER_HORIZONTAL
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                setPadding(0, dp(4), 0, dp(2))
+                addView(pill)
+                addView(tv)
+                setOnClickListener { action() }
+            }
+            tabs.addView(col)
         }
-        tab(Mode.SYSTEMS, T.tabSystems()) { showSystems() }
-        tab(Mode.FAVORITES, T.tabFavorites()) { showFavorites() }
-        tab(Mode.COLLECTIONS, T.tabCollections()) { showCollections() }
-        tab(Mode.SEARCH, T.tabSearch()) { showSearch() }
+        tab(Mode.SYSTEMS, 0, T.tabSystems()) { showSystems() }
+        tab(Mode.FAVORITES, 1, T.tabFavorites()) { showFavorites() }
+        tab(Mode.COLLECTIONS, 2, T.tabCollections()) { showCollections() }
+        tab(Mode.SEARCH, 3, T.tabSearch()) { showSearch() }
 
         root.addView(bar)
         root.addView(search)
+        root.addView(optionsRow)
         root.addView(statusRow)
-        root.addView(recentLabel)
+        root.addView(railRow)
+        root.addView(railHint)
         root.addView(recentList)
         root.addView(listFrame)
         root.addView(tabs)
@@ -400,11 +481,21 @@ class LibraryActivity : AppCompatActivity() {
 
     private fun showSettings() {
         AlertDialog.Builder(this)
-            .setItems(arrayOf("🎨  Theme: ${Themes.currentName(this)}", "🙈  Hidden systems (${hiddenIds.size})", "Log out")) { _, which ->
+            .setItems(arrayOf("🎨  Theme: ${Themes.currentName(this)}", "🙈  Hidden systems (${hiddenIds.size})", "🖼  Game view: ${viewNames[viewMode]}", "Log out")) { _, which ->
                 when (which) {
                     0 -> showThemes()
                     1 -> showHiddenSystems()
-                    2 -> AlertDialog.Builder(this)
+                    2 -> {
+                        viewMode = (viewMode + 1) % 3
+                        Local.setInt(this, "view", viewMode)
+                        updateOptions()
+                        if (mode == Mode.GAMES || mode == Mode.FAVORITES || mode == Mode.SEARCH) {
+                            setGamesView()
+                            gameAdapter.notifyDataSetChanged()
+                        }
+                        Toast.makeText(this, "Game view: ${viewNames[viewMode]}", Toast.LENGTH_SHORT).show()
+                    }
+                    3 -> AlertDialog.Builder(this)
                         .setMessage("Log out and remove the RomM pairing from this phone?")
                         .setPositiveButton("Log out") { _, _ ->
                             Store.clear(this)
@@ -516,11 +607,119 @@ class LibraryActivity : AppCompatActivity() {
 
     private fun refreshRecent() {
         recent.clear()
-        recent.addAll(Local.recent(this).filter { !hiddenIds.contains(it.platformId) })
+        val src: List<Game> = when (railTab) {
+            0 -> Local.recent(this)
+            1 -> newGames
+            else -> Local.playTimes(this).map { it.first }.take(12)
+        }
+        recent.addAll(src.filter { !hiddenIds.contains(it.platformId) })
         recentAdapter.notifyDataSetChanged()
-        val show = mode == Mode.SYSTEMS && recent.isNotEmpty()
-        recentLabel.visibility = if (show) View.VISIBLE else View.GONE
-        recentList.visibility = if (show) View.VISIBLE else View.GONE
+        val sys = mode == Mode.SYSTEMS
+        railRow.visibility = if (sys) View.VISIBLE else View.GONE
+        recentList.visibility = if (sys && recent.isNotEmpty()) View.VISIBLE else View.GONE
+        for ((i, chip) in railChips.withIndex()) {
+            val on = i == railTab
+            chip.setTextColor(if (on) C.PLAY_TEXT else C.TEXT)
+            chip.background = roundBg(if (on) C.PLAY_BG else C.CHIP, dp(16).toFloat())
+        }
+        val hint = when {
+            !sys || recent.isNotEmpty() -> null
+            railTab == 0 -> "Games you play show up here."
+            railTab == 1 -> if (newLoading) "Loading..." else "Nothing new found."
+            else -> "Play a game for a while and it shows up here."
+        }
+        railHint.text = hint ?: ""
+        railHint.visibility = if (hint != null) View.VISIBLE else View.GONE
+        if (sys && railTab == 1) ensureNew()
+    }
+
+    /** Haalt de nieuwst toegevoegde games op (hoogstens elke 10 minuten opnieuw). */
+    private fun ensureNew() {
+        if (newLoading) return
+        if (newGames.isNotEmpty() && System.currentTimeMillis() - newLoadedAt < 10 * 60 * 1000) return
+        newLoading = true
+        io.execute {
+            try {
+                val page = Api.games(base, token, null, null, 0, 30, "", false, "created_at", "desc")
+                main.post {
+                    newGames.clear()
+                    newGames.addAll(page.items)
+                    newLoadedAt = System.currentTimeMillis()
+                    newLoading = false
+                    if (mode == Mode.SYSTEMS) refreshRecent()
+                }
+            } catch (e: Exception) {
+                main.post {
+                    newLoading = false
+                    if (mode == Mode.SYSTEMS) refreshRecent()
+                }
+            }
+        }
+    }
+
+    // ---------- sorteren, filteren, weergave ----------
+
+    private fun updateOptions() {
+        sortChip.text = "Sort: ${sortNames[sortIdx]}"
+        filterChip.text = "Show: ${filterNames[filterIdx]}"
+        viewChip.text = "View: ${viewNames[viewMode]}"
+        filterChip.visibility = if (currentCollection == null) View.VISIBLE else View.GONE
+        optionsRow.visibility = if (mode == Mode.GAMES) View.VISIBLE else View.GONE
+    }
+
+    private fun showSortMenu() {
+        AlertDialog.Builder(this)
+            .setTitle("Sort by")
+            .setSingleChoiceItems(sortNames, sortIdx) { d, which ->
+                sortIdx = which
+                Local.setInt(this, "sort", which)
+                d.dismiss()
+                updateOptions()
+                reloadGames()
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun showFilterMenu() {
+        AlertDialog.Builder(this)
+            .setTitle("Show")
+            .setSingleChoiceItems(filterNames, filterIdx) { d, which ->
+                filterIdx = which
+                d.dismiss()
+                updateOptions()
+                reloadGames()
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun cycleView() {
+        viewMode = (viewMode + 1) % 3
+        Local.setInt(this, "view", viewMode)
+        updateOptions()
+        setGamesView()
+        gameAdapter.notifyDataSetChanged()
+    }
+
+    /** Games voor het filter "Favorites only" of "With saved state". Dit komt van de telefoon zelf, niet van de server. */
+    private fun localList(): List<Game> {
+        val pool: List<Game> = if (filterIdx == 1) {
+            Local.favorites(this)
+        } else {
+            val m = LinkedHashMap<Int, Game>()
+            for (g in Local.playTimes(this).map { it.first } + Local.recent(this) + Local.favorites(this)) m.putIfAbsent(g.id, g)
+            m.values.filter { saveIds.contains(it.id) }
+        }
+        val cur = current
+        var l = pool.filter { cur == null || it.platformId == cur.id }
+        if (query.isNotBlank()) l = l.filter { it.name.contains(query, true) }
+        l = l.filter { !hiddenIds.contains(it.platformId) }
+        return when (sortIdx) {
+            0 -> l.sortedBy { it.name.lowercase() }
+            1 -> l.sortedByDescending { it.name.lowercase() }
+            else -> l
+        }
     }
 
     private fun showStatus(text: String?, spin: Boolean = false) {
@@ -540,16 +739,24 @@ class LibraryActivity : AppCompatActivity() {
     }
 
     private fun highlightTab(active: Mode) {
+        val pillColor = Color.argb(52, Color.red(C.ORANGE), Color.green(C.ORANGE), Color.blue(C.ORANGE))
         for ((m, tv) in tabViews) {
             val on = m == active
             tv.setTextColor(if (on) C.ORANGE else C.MUTED)
             tv.typeface = Typeface.create(C.BODY, if (on) Typeface.BOLD else Typeface.NORMAL)
+            tabIcons[m]?.tint = if (on) C.ORANGE else C.MUTED
+            tabPills[m]?.background = if (on) roundBg(pillColor, dp(16).toFloat()) else null
         }
     }
 
     private fun setGamesView() {
         recycler.setPadding(dp(8), dp(4), dp(28), dp(12))
-        val cols = if (resources.displayMetrics.widthPixels > dp(700)) 5 else 3
+        val wide = resources.displayMetrics.widthPixels > dp(700)
+        val cols = when (viewMode) {
+            0 -> if (wide) 5 else 3
+            1 -> if (wide) 3 else 2
+            else -> if (wide) 2 else 1
+        }
         recycler.layoutManager = GridLayoutManager(this, cols)
         recycler.adapter = gameAdapter
     }
@@ -558,6 +765,7 @@ class LibraryActivity : AppCompatActivity() {
         title.text = titleText
         backBtn.visibility = if (back) View.VISIBLE else View.GONE
         logo.visibility = if (back) View.GONE else View.VISIBLE
+        updateOptions()
     }
 
     // ---------- systemen ----------
@@ -692,6 +900,7 @@ class LibraryActivity : AppCompatActivity() {
         mode = Mode.GAMES
         current = null
         currentCollection = c
+        filterIdx = 0
         query = ""
         setSearchText("")
         search.visibility = View.VISIBLE
@@ -706,6 +915,7 @@ class LibraryActivity : AppCompatActivity() {
         mode = Mode.GAMES
         current = p
         currentCollection = null
+        filterIdx = 0
         query = ""
         setSearchText("")
         search.visibility = View.VISIBLE
@@ -727,6 +937,18 @@ class LibraryActivity : AppCompatActivity() {
         fetched = 0
         loading = false
         gameAdapter.notifyDataSetChanged()
+        if (mode == Mode.GAMES && filterIdx != 0 && currentCollection == null) {
+            games.addAll(localList())
+            total = games.size
+            fetched = total
+            gameAdapter.notifyDataSetChanged()
+            showStatus(
+                if (games.isNotEmpty()) null
+                else if (filterIdx == 1) "☆  No favorites in this system yet."
+                else "💾  No games with a saved state here yet. Games you play with this app show up here."
+            )
+            return
+        }
         if (!canQuery()) {
             showStatus(if (mode == Mode.SEARCH) "🔍  Type at least 2 letters to search all systems." else null)
             return
@@ -743,11 +965,11 @@ class LibraryActivity : AppCompatActivity() {
         val q = query
         val pid = if (mode == Mode.GAMES) current?.id else null
         val cid = if (mode == Mode.GAMES) currentCollection?.id else null
-        val withChars = mode == Mode.GAMES && offset == 0 && q.isEmpty()
+        val withChars = mode == Mode.GAMES && offset == 0 && q.isEmpty() && sortIdx == 0
         val hide = pid == null && hiddenIds.isNotEmpty()
         io.execute {
             try {
-                val page = Api.games(base, token, pid, cid, offset, 60, q, withChars)
+                val page = Api.games(base, token, pid, cid, offset, 60, q, withChars, sortKeys[sortIdx], sortDirs[sortIdx])
                 val raw = page.items
                 val items = if (hide) raw.filter { !hiddenIds.contains(it.platformId) } else raw
                 main.post {
@@ -898,22 +1120,81 @@ class LibraryActivity : AppCompatActivity() {
         if (withStar && frame.childCount > 2) {
             val star = frame.getChildAt(1) as TextView
             star.text = if (favIds.contains(g.id)) T.starOn() else T.starOff()
-            star.setOnClickListener {
-                val now = Local.toggleFavorite(this, g)
-                if (now) favIds.add(g.id) else favIds.remove(g.id)
-                star.text = if (now) T.starOn() else T.starOff()
-                if (mode == Mode.FAVORITES && !now) {
-                    val i = games.indexOfFirst { it.id == g.id }
-                    if (i >= 0) {
-                        games.removeAt(i)
-                        gameAdapter.notifyItemRemoved(i)
-                        if (games.isEmpty()) showStatus(T.noFavorites())
-                    }
-                }
-            }
+            star.setOnClickListener { toggleFav(g, star) }
         }
         card.setOnClickListener { play(g) }
+    }
+
+    private fun toggleFav(g: Game, star: TextView) {
+        val now = Local.toggleFavorite(this, g)
+        if (now) favIds.add(g.id) else favIds.remove(g.id)
+        star.text = if (now) T.starOn() else T.starOff()
+        if (mode == Mode.FAVORITES && !now) {
+            val i = games.indexOfFirst { it.id == g.id }
+            if (i >= 0) {
+                games.removeAt(i)
+                gameAdapter.notifyItemRemoved(i)
+                if (games.isEmpty()) showStatus(T.noFavorites())
             }
+        }
+    }
+
+    /** Eén rij voor de weergave "List": klein hoesje, naam, 💾-icoontje en ster. */
+    private fun buildGameRow(): LinearLayout {
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = roundBg(C.CARD, dp(14).toFloat())
+            setPadding(dp(8), dp(8), dp(8), dp(8))
+            layoutParams = RecyclerView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                setMargins(dp(4), dp(4), dp(4), dp(4))
+            }
+        }
+        val frame = FrameLayout(this).apply {
+            roundClip(dp(8).toFloat())
+            layoutParams = LinearLayout.LayoutParams(dp(48), dp(64)).apply { marginEnd = dp(12) }
+        }
+        frame.addView(ImageView(this).apply {
+            coverEffects(false)
+            scaleType = ImageView.ScaleType.CENTER_CROP
+            layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+        })
+        val name = TextView(this).apply {
+            textSize = 15f
+            setTextColor(C.ON_CARD)
+            maxLines = 2
+            ellipsize = TextUtils.TruncateAt.END
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        val badge = TextView(this).apply {
+            text = "💾"
+            textSize = 15f
+            setPadding(dp(6), 0, dp(6), 0)
+            visibility = View.GONE
+        }
+        val star = TextView(this).apply {
+            textSize = 22f
+            setTextColor(C.YELLOW)
+            gravity = Gravity.CENTER
+            setPadding(dp(10), dp(4), dp(8), dp(4))
+        }
+        row.addView(frame)
+        row.addView(name)
+        row.addView(badge)
+        row.addView(star)
+        return row
+    }
+
+    private fun bindGameRow(row: LinearLayout, g: Game) {
+        val img = (row.getChildAt(0) as FrameLayout).getChildAt(0) as ImageView
+        Img.load(img, g.coverUrl, base, token)
+        (row.getChildAt(1) as TextView).text = g.name
+        (row.getChildAt(2) as TextView).visibility = if (saveIds.contains(g.id)) View.VISIBLE else View.GONE
+        val star = row.getChildAt(3) as TextView
+        star.text = if (favIds.contains(g.id)) T.starOn() else T.starOff()
+        star.setOnClickListener { toggleFav(g, star) }
+        row.setOnClickListener { play(g) }
+    }
 
     // ---------- lijsten ----------
 
@@ -1009,14 +1290,17 @@ class LibraryActivity : AppCompatActivity() {
 
     private inner class GameAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
         override fun getItemCount() = games.size
+        override fun getItemViewType(position: Int) = if (viewMode == 2) 1 else 0
         override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RecyclerView.ViewHolder {
+            if (viewType == 1) return object : RecyclerView.ViewHolder(buildGameRow()) {}
             val cols = (recycler.layoutManager as? GridLayoutManager)?.spanCount ?: 3
             val cellWidth = (resources.displayMetrics.widthPixels - dp(36)) / cols - dp(8)
             return object : RecyclerView.ViewHolder(buildGameCard(cellWidth, true)) {}
         }
 
         override fun onBindViewHolder(h: RecyclerView.ViewHolder, pos: Int) {
-            bindGame(h.itemView as LinearLayout, games[pos], true)
+            if (h.itemViewType == 1) bindGameRow(h.itemView as LinearLayout, games[pos])
+            else bindGame(h.itemView as LinearLayout, games[pos], true)
         }
     }
 
