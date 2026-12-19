@@ -24,6 +24,7 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.TextView
+import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
@@ -46,6 +47,8 @@ class PlayerActivity : AppCompatActivity() {
     private var soundOn = true
     private var orientationChoice = 0 // 0 automatisch, 1 liggend, 2 rechtop
     private var startedAt = 0L
+    private var romId = -1
+    private var hintShown = false
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -53,7 +56,7 @@ class PlayerActivity : AppCompatActivity() {
 
         val base = Store.base(this)
         val token = Store.token(this)
-        val romId = intent.getIntExtra("romId", -1)
+        romId = intent.getIntExtra("romId", -1)
         if (token == null || romId < 0) {
             finish()
             return
@@ -61,6 +64,14 @@ class PlayerActivity : AppCompatActivity() {
         val gameName = intent.getStringExtra("name") ?: ""
         val coverUrl = intent.getStringExtra("cover")
         val baseHost = java.net.URI(base).host
+        // Staat er al een bewaarstand? Dan drukken we niet zelf op Play, zodat de keuzelijst van RomM zichtbaar blijft.
+        val hasSave = if (intent.hasExtra("hasSave")) intent.getBooleanExtra("hasSave", false) else Local.hasSave(this, romId)
+
+        if (savedInstanceState == null) {
+            Local.addRecent(this, Game(romId, gameName, coverUrl))
+            ContinueWidget.refresh(this)
+            Shortcuts.update(this)
+        }
 
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         WindowCompat.setDecorFitsSystemWindows(window, false)
@@ -114,6 +125,14 @@ class PlayerActivity : AppCompatActivity() {
             // Zodra de spelpagina geladen is: de Play-knop van RomM zelf indrukken (een keer, maximaal 20 seconden zoeken).
             override fun onPageFinished(view: WebView, url: String?) {
                 if (url == null || !url.contains("/ejs")) return
+                if (hasSave) {
+                    if (!hintShown) {
+                        hintShown = true
+                        Toast.makeText(this@PlayerActivity, "Kies een stand (of een nieuw spel) en tik op Play", Toast.LENGTH_LONG).show()
+                        main.postDelayed({ hideOverlay() }, 700)
+                    }
+                    return
+                }
                 view.evaluateJavascript(
                     """
                     (function() {
@@ -252,6 +271,9 @@ class PlayerActivity : AppCompatActivity() {
         val items = arrayOf(
             "Geluid: " + if (soundOn) "aan (tik om uit te zetten)" else "uit (tik om aan te zetten)",
             "Scherm: $orientationName (tik om te wisselen)",
+            "💾  Stand opslaan",
+            "⏪  Laatste stand laden",
+            "DS-schermindeling...",
             "Spel afsluiten"
         )
         AlertDialog.Builder(this)
@@ -259,7 +281,70 @@ class PlayerActivity : AppCompatActivity() {
                 when (which) {
                     0 -> toggleSound()
                     1 -> nextOrientation()
-                    2 -> finish()
+                    2 -> clickEmulatorButton("save", "Stand wordt opgeslagen")
+                    3 -> clickEmulatorButton("load", "Laatste stand wordt geladen")
+                    4 -> showDsLayout()
+                    5 -> finish()
+                }
+            }
+            .show()
+    }
+
+    /** Drukt op een knop van de speler zelf (Save State / Load Latest State). Dit hangt af van hoe RomM de pagina opbouwt. */
+    private fun clickEmulatorButton(kind: String, okText: String) {
+        val wants = if (kind == "save") "['save state','savestate']" else "['load latest','load state','loadstate']"
+        val js = """
+            (function() {
+              function norm(s) { return (s || '').toLowerCase().replace(/\s+/g, ' ').trim(); }
+              var all = document.querySelectorAll('button,[role=button],.ejs_menu_button,[data-btn]');
+              var wants = __WANTS__;
+              for (var w = 0; w < wants.length; w++) {
+                for (var i = 0; i < all.length; i++) {
+                  var el = all[i];
+                  var t = norm(el.innerText || el.textContent) + ' ' + norm(el.getAttribute('title')) + ' ' +
+                          norm(el.getAttribute('aria-label')) + ' ' + norm(el.getAttribute('data-btn'));
+                  if (t.indexOf(wants[w]) >= 0) { el.click(); return 'ok'; }
+                }
+              }
+              return 'none';
+            })();
+        """.trimIndent().replace("__WANTS__", wants)
+        web.evaluateJavascript(js) { r ->
+            val ok = r?.contains("ok") == true
+            Toast.makeText(
+                this,
+                if (ok) okText else "Knop niet gevonden. Gebruik het menu van de speler zelf.",
+                Toast.LENGTH_SHORT
+            ).show()
+            if (ok && kind == "save") Local.setHasSave(this, romId, true)
+        }
+    }
+
+    /** Wisselt de schermindeling van Nintendo DS-games (twee schermen boven elkaar, naast elkaar, of een enkel scherm). */
+    private fun showDsLayout() {
+        val names = arrayOf("Boven en onder", "Naast elkaar", "Alleen bovenscherm", "Alleen onderscherm")
+        val values = arrayOf("Top/Bottom", "Left/Right", "Top Only", "Bottom Only")
+        AlertDialog.Builder(this)
+            .setTitle("DS-schermindeling")
+            .setItems(names) { _, which ->
+                val js = """
+                    (function(v) {
+                      try {
+                        if (window.EJS_emulator && EJS_emulator.changeSettingOption) {
+                          EJS_emulator.changeSettingOption('melonds_screen_layout', v);
+                          return 'ok';
+                        }
+                      } catch (e) {}
+                      return 'none';
+                    })('${values[which]}');
+                """.trimIndent()
+                web.evaluateJavascript(js) { r ->
+                    val ok = r?.contains("ok") == true
+                    Toast.makeText(
+                        this,
+                        if (ok) "Schermindeling aangepast" else "Dat lukte niet. Probeer het via het instellingenmenu van de speler.",
+                        Toast.LENGTH_SHORT
+                    ).show()
                 }
             }
             .show()

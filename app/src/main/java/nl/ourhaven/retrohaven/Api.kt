@@ -15,6 +15,12 @@ import java.util.concurrent.Executors
 
 data class Platform(val id: Int, val name: String, val count: Int, val slug: String)
 data class Game(val id: Int, val name: String, val coverUrl: String?)
+data class GameCollection(val id: Int, val name: String, val count: Int, val coverUrl: String?)
+data class Page(val items: List<Game>, val total: Int, val chars: Map<String, Int>)
+data class SaveInfo(val saves: Int, val states: Int) {
+    val any: Boolean get() = saves + states > 0
+}
+data class GameInfo(val platform: String, val year: String, val genres: String, val size: String, val summary: String)
 
 class ApiException(val code: Int, message: String) : Exception(message)
 
@@ -93,11 +99,15 @@ object Api {
         return out.sortedBy { it.name.lowercase() }
     }
 
-    /** Geeft de games van een systeem (of van alle systemen als platformId leeg is), en het totaal. */
-    fun games(base: String, token: String, platformId: Int?, offset: Int, limit: Int, search: String): Pair<List<Game>, Int> {
+    /** Geeft een stuk van de games van een systeem of collectie (of van alles als beide leeg zijn), het totaal en de letter-index. */
+    fun games(
+        base: String, token: String, platformId: Int?, collectionId: Int?,
+        offset: Int, limit: Int, search: String, withChars: Boolean = false
+    ): Page {
         val sb = StringBuilder("/api/roms?limit=$limit&offset=$offset&order_by=name&order_dir=asc")
         if (platformId != null) sb.append("&platform_ids=$platformId&platform_id=$platformId")
-        sb.append("&with_char_index=false&with_filter_values=false&with_rom_id_index=false&with_total=true")
+        if (collectionId != null) sb.append("&collection_id=$collectionId")
+        sb.append("&with_char_index=$withChars&with_filter_values=false&with_rom_id_index=false&with_total=true")
         if (search.isNotBlank()) sb.append("&search_term=").append(java.net.URLEncoder.encode(search, "UTF-8"))
         val o = JSONObject(request(base, sb.toString(), token))
         val items = o.getJSONArray("items")
@@ -109,16 +119,98 @@ object Api {
             out.add(Game(g.getInt("id"), name, coverOf(base, g)))
         }
         val total = if (o.isNull("total")) offset + out.size else o.optInt("total", offset + out.size)
-        return Pair(out, total)
+        val chars = LinkedHashMap<String, Int>()
+        val ci = o.optJSONObject("char_index")
+        if (ci != null) {
+            val keys = ci.keys()
+            while (keys.hasNext()) {
+                val k = keys.next()
+                chars[k] = ci.optInt(k, 0)
+            }
+        }
+        return Page(out, total, chars)
+    }
+
+    /** Kiest een willekeurige game (binnen een systeem of collectie als die is opgegeven). */
+    fun randomGame(base: String, token: String, platformId: Int?, collectionId: Int?): Game? {
+        val first = games(base, token, platformId, collectionId, 0, 1, "")
+        if (first.total <= 0) return null
+        val off = (0 until first.total).random()
+        val p = games(base, token, platformId, collectionId, off, 1, "")
+        return p.items.firstOrNull() ?: first.items.firstOrNull()
+    }
+
+    private fun countOf(text: String): Int {
+        val v = org.json.JSONTokener(text).nextValue()
+        return when (v) {
+            is JSONArray -> v.length()
+            is JSONObject -> v.optJSONArray("items")?.length() ?: v.optInt("total", 0)
+            else -> 0
+        }
+    }
+
+    /** Kijkt of er bewaarde standen (saves) of savestates van dit spel op de server staan. */
+    fun saveInfo(base: String, token: String, romId: Int): SaveInfo {
+        val s = try { countOf(request(base, "/api/saves?rom_id=$romId", token)) } catch (e: ApiException) { 0 }
+        val st = try { countOf(request(base, "/api/states?rom_id=$romId", token)) } catch (e: ApiException) { 0 }
+        return SaveInfo(s, st)
+    }
+
+    fun collections(base: String, token: String): List<GameCollection> {
+        val arr = JSONArray(request(base, "/api/collections", token))
+        val out = ArrayList<GameCollection>()
+        for (i in 0 until arr.length()) {
+            val o = arr.getJSONObject(i)
+            val name = o.optString("name", "").takeIf { it.isNotBlank() && it != "null" } ?: continue
+            val count = if (o.has("rom_count")) o.optInt("rom_count", 0) else (o.optJSONArray("rom_ids")?.length() ?: 0)
+            var cover: String? = null
+            val covers = o.optJSONArray("path_covers_small")
+            if (covers != null && covers.length() > 0) cover = pathToUrl(base, covers.optString(0, ""))
+            if (cover == null) cover = coverOf(base, o)
+            out.add(GameCollection(o.getInt("id"), name, count, cover))
+        }
+        return out.sortedBy { it.name.lowercase() }
+    }
+
+    /** Haalt de details van een game op (jaar, soort, beschrijving...). Wat de server niet heeft blijft leeg. */
+    fun gameInfo(base: String, token: String, romId: Int): GameInfo {
+        val o = JSONObject(request(base, "/api/roms/$romId", token))
+        fun s(j: JSONObject, k: String): String = j.optString(k, "").let { if (it == "null") "" else it }
+        val platform = s(o, "platform_display_name").ifBlank { s(o, "platform_name") }
+        var summary = s(o, "summary")
+        var year = ""
+        var genres = ""
+        for (key in listOf("metadatum", "igdb_metadata", "ss_metadata", "moby_metadata", "launchbox_metadata")) {
+            val m = o.optJSONObject(key) ?: continue
+            if (year.isBlank()) {
+                val t = m.optLong("first_release_date", 0L)
+                if (t > 0) {
+                    val ms = if (t > 100_000_000_000L) t else t * 1000
+                    year = java.time.Instant.ofEpochMilli(ms).atZone(java.time.ZoneOffset.UTC).year.toString()
+                }
+            }
+            if (genres.isBlank()) {
+                val g = m.optJSONArray("genres")
+                if (g != null) genres = (0 until g.length()).map { g.optString(it) }.filter { it.isNotBlank() }.joinToString(", ")
+            }
+            if (summary.isBlank()) summary = s(m, "summary")
+        }
+        val bytes = o.optLong("fs_size_bytes", 0L)
+        val size = if (bytes > 0) "%.1f MB".format(bytes / 1048576.0) else ""
+        return GameInfo(platform, year, genres, size, summary)
+    }
+
+    private fun pathToUrl(base: String, v: String): String? {
+        if (v.isBlank() || v == "null") return null
+        if (v.startsWith("http")) return v
+        val p = v.trimStart('/')
+        return if (p.startsWith("assets/")) "$base/$p" else "$base/assets/romm/resources/$p"
     }
 
     private fun coverOf(base: String, g: JSONObject): String? {
         for (key in listOf("path_cover_small", "path_cover_large", "url_cover")) {
-            val v = g.optString(key, "")
-            if (v.isBlank() || v == "null") continue
-            if (v.startsWith("http")) return v
-            val p = v.trimStart('/')
-            return if (p.startsWith("assets/")) "$base/$p" else "$base/assets/romm/resources/$p"
+            val u = pathToUrl(base, g.optString(key, ""))
+            if (u != null) return u
         }
         return null
     }
@@ -131,6 +223,24 @@ object Img {
     }
     private val pool = Executors.newFixedThreadPool(4)
     private val main = Handler(Looper.getMainLooper())
+
+    /** Haalt een plaatje direct op (alleen vanaf een achtergrond-draad gebruiken), verkleind tot maxPx. */
+    fun fetch(url: String?, base: String, token: String?, maxPx: Int): Bitmap? {
+        if (url == null) return null
+        return try {
+            val c = URL(url).openConnection() as HttpURLConnection
+            c.connectTimeout = 15000
+            c.readTimeout = 30000
+            if (token != null && url.startsWith(base)) c.setRequestProperty("Authorization", "Bearer $token")
+            val bmp = if (c.responseCode in 200..299) c.inputStream.use { BitmapFactory.decodeStream(it) } else null
+            if (bmp != null && (bmp.width > maxPx || bmp.height > maxPx)) {
+                val f = maxPx.toFloat() / maxOf(bmp.width, bmp.height)
+                Bitmap.createScaledBitmap(bmp, (bmp.width * f).toInt().coerceAtLeast(1), (bmp.height * f).toInt().coerceAtLeast(1), true)
+            } else bmp
+        } catch (e: Exception) {
+            null
+        }
+    }
 
     fun load(view: ImageView, url: String?, base: String, token: String?) {
         view.tag = url

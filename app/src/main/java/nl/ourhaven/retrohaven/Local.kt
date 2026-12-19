@@ -61,4 +61,16 @@ object Local {
         while (list.size > MAX_RECENT) list.removeAt(list.size - 1)
         write(c, "recent", list)
     }
+
+    /** Onthoudt van welke games er een bewaarstand op de server staat (voor het 💾-icoontje). */
+    fun saveIds(c: Context): Set<Int> =
+        (p(c).getStringSet("saves", emptySet()) ?: emptySet()).mapNotNull { it.toIntOrNull() }.toSet()
+
+    fun hasSave(c: Context, id: Int): Boolean = saveIds(c).contains(id)
+
+    fun setHasSave(c: Context, id: Int, value: Boolean) {
+        val set = HashSet<String>(p(c).getStringSet("saves", emptySet()) ?: emptySet())
+        if (value) set.add(id.toString()) else set.remove(id.toString())
+        p(c).edit().putStringSet("saves", set).apply()
+    }
 }
