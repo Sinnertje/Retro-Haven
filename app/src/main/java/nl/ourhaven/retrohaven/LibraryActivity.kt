@@ -54,6 +54,9 @@ class LibraryActivity : AppCompatActivity() {
 
     private var mode = Mode.SYSTEMS
     private val platforms = mutableListOf<Platform>()
+    private val shown = mutableListOf<Platform>()
+    private var hiddenIds: Set<Int> = emptySet()
+    private var fetched = 0
     private val games = mutableListOf<Game>()
     private val recent = mutableListOf<Game>()
     private var favIds = HashSet<Int>()
@@ -292,6 +295,7 @@ class LibraryActivity : AppCompatActivity() {
             }
         })
 
+        hiddenIds = Local.hiddenPlatforms(this)
         refreshFavs()
         showSystems()
         loadPlatforms()
@@ -339,12 +343,68 @@ class LibraryActivity : AppCompatActivity() {
         }
     }
 
+    private fun refreshShown() {
+        hiddenIds = Local.hiddenPlatforms(this)
+        shown.clear()
+        shown.addAll(platforms.filter { !hiddenIds.contains(it.id) })
+        platformAdapter.notifyDataSetChanged()
+    }
+
+    private fun statusForSystems(): String? = when {
+        platforms.isEmpty() -> "🎮  No systems found."
+        shown.isEmpty() -> "🙈  All systems are hidden. Show them again under ⚙ → Hidden systems."
+        else -> null
+    }
+
+    private fun confirmHide(p: Platform) {
+        AlertDialog.Builder(this)
+            .setTitle("Hide ${p.name}?")
+            .setMessage("It disappears from your systems list, search and Surprise me on this phone. Show it again under ⚙ → Hidden systems.")
+            .setPositiveButton("Hide") { _, _ ->
+                Local.setHiddenPlatforms(this, hiddenIds + p.id)
+                applyHidden()
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun showHiddenSystems() {
+        if (platforms.isEmpty()) {
+            Toast.makeText(this, "Systems are still loading", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val names = platforms.map { it.name }.toTypedArray()
+        val checked = BooleanArray(platforms.size) { hiddenIds.contains(platforms[it].id) }
+        AlertDialog.Builder(this)
+            .setTitle("Hidden systems (checked = hidden)")
+            .setMultiChoiceItems(names, checked) { _, i, on -> checked[i] = on }
+            .setPositiveButton("Save") { _, _ ->
+                val keep = hiddenIds - platforms.map { it.id }.toSet()
+                val now = platforms.filterIndexed { i, _ -> checked[i] }.map { it.id }
+                Local.setHiddenPlatforms(this, keep + now)
+                applyHidden()
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun applyHidden() {
+        refreshShown()
+        refreshRecent()
+        when (mode) {
+            Mode.SYSTEMS -> showStatus(statusForSystems())
+            Mode.FAVORITES -> showFavorites()
+            else -> {}
+        }
+    }
+
     private fun showSettings() {
         AlertDialog.Builder(this)
-            .setItems(arrayOf("🎨  Theme: ${Themes.currentName(this)}", "Log out")) { _, which ->
+            .setItems(arrayOf("🎨  Theme: ${Themes.currentName(this)}", "🙈  Hidden systems (${hiddenIds.size})", "Log out")) { _, which ->
                 when (which) {
                     0 -> showThemes()
-                    1 -> AlertDialog.Builder(this)
+                    1 -> showHiddenSystems()
+                    2 -> AlertDialog.Builder(this)
                         .setMessage("Log out and remove the RomM pairing from this phone?")
                         .setPositiveButton("Log out") { _, _ ->
                             Store.clear(this)
@@ -414,7 +474,7 @@ class LibraryActivity : AppCompatActivity() {
         if (loading || mode != Mode.GAMES) return
         loading = true
         val gen = generation
-        val offset = games.size
+        val offset = fetched
         val tot0 = total
         val q = query
         val pid = current?.id
@@ -436,6 +496,7 @@ class LibraryActivity : AppCompatActivity() {
                     if (gen != generation) return@post
                     val start = games.size
                     games.addAll(acc)
+                    fetched = games.size
                     total = if (acc.isEmpty()) games.size else tot
                     loading = false
                     gameAdapter.notifyItemRangeInserted(start, acc.size)
@@ -455,7 +516,7 @@ class LibraryActivity : AppCompatActivity() {
 
     private fun refreshRecent() {
         recent.clear()
-        recent.addAll(Local.recent(this))
+        recent.addAll(Local.recent(this).filter { !hiddenIds.contains(it.platformId) })
         recentAdapter.notifyDataSetChanged()
         val show = mode == Mode.SYSTEMS && recent.isNotEmpty()
         recentLabel.visibility = if (show) View.VISIBLE else View.GONE
@@ -516,7 +577,7 @@ class LibraryActivity : AppCompatActivity() {
         recycler.layoutManager = GridLayoutManager(this, 2)
         recycler.adapter = platformAdapter
         refreshRecent()
-        showStatus(if (platforms.isEmpty()) "Loading systems..." else null, platforms.isEmpty())
+        showStatus(if (platforms.isEmpty()) "Loading systems..." else statusForSystems(), platforms.isEmpty())
     }
 
     private fun loadPlatforms() {
@@ -526,8 +587,8 @@ class LibraryActivity : AppCompatActivity() {
                 main.post {
                     platforms.clear()
                     platforms.addAll(list)
-                    platformAdapter.notifyDataSetChanged()
-                    if (mode == Mode.SYSTEMS) showStatus(if (list.isEmpty()) "🎮  No systems found." else null)
+                    refreshShown()
+                    if (mode == Mode.SYSTEMS) showStatus(statusForSystems())
                 }
             } catch (e: ApiException) {
                 main.post { handleError(e) }
@@ -561,7 +622,7 @@ class LibraryActivity : AppCompatActivity() {
         refreshRecent()
         setGamesView()
         games.clear()
-        games.addAll(Local.favorites(this))
+        games.addAll(Local.favorites(this).filter { !hiddenIds.contains(it.platformId) })
         total = games.size
         gameAdapter.notifyDataSetChanged()
         showStatus(if (games.isEmpty()) T.noFavorites() else null)
@@ -663,6 +724,7 @@ class LibraryActivity : AppCompatActivity() {
         games.clear()
         clearLetters()
         total = Int.MAX_VALUE
+        fetched = 0
         loading = false
         gameAdapter.notifyDataSetChanged()
         if (!canQuery()) {
@@ -674,30 +736,38 @@ class LibraryActivity : AppCompatActivity() {
     }
 
     private fun loadMoreGames() {
-        if (loading || games.size >= total || !canQuery()) return
+        if (loading || fetched >= total || !canQuery()) return
         loading = true
         val gen = generation
-        val offset = games.size
+        val offset = fetched
         val q = query
         val pid = if (mode == Mode.GAMES) current?.id else null
         val cid = if (mode == Mode.GAMES) currentCollection?.id else null
         val withChars = mode == Mode.GAMES && offset == 0 && q.isEmpty()
+        val hide = pid == null && hiddenIds.isNotEmpty()
         io.execute {
             try {
                 val page = Api.games(base, token, pid, cid, offset, 60, q, withChars)
-                val items = page.items
+                val raw = page.items
+                val items = if (hide) raw.filter { !hiddenIds.contains(it.platformId) } else raw
                 main.post {
                     if (gen != generation) return@post
                     val start = games.size
                     games.addAll(items)
-                    total = if (items.isEmpty()) games.size else page.total
+                    fetched += raw.size
+                    total = if (raw.isEmpty()) fetched else page.total
                     if (withChars && page.chars.isNotEmpty()) {
                         chars = page.chars.entries.sortedBy { it.value }.map { it.key to it.value }
                         buildLetterBar()
                     }
                     loading = false
                     gameAdapter.notifyItemRangeInserted(start, items.size)
-                    showStatus(if (games.isEmpty()) "🎮  No games found." else null)
+                    if (hide && games.size < 24 && fetched < total) {
+                        showStatus("Loading games...", true)
+                        loadMoreGames()
+                    } else {
+                        showStatus(if (games.isEmpty()) "🎮  No games found." else null)
+                    }
                 }
             } catch (e: ApiException) {
                 main.post { if (gen == generation) { loading = false; handleError(e) } }
@@ -714,6 +784,7 @@ class LibraryActivity : AppCompatActivity() {
                 .putExtra("romId", g.id)
                 .putExtra("name", g.name)
                 .putExtra("cover", g.coverUrl)
+                .putExtra("pid", g.platformId)
         )
     }
 
@@ -725,17 +796,31 @@ class LibraryActivity : AppCompatActivity() {
                 Toast.makeText(this, "No favorites yet", Toast.LENGTH_SHORT).show()
                 return
             }
-            showSurprise(list.random())
+            val ok = list.filter { !hiddenIds.contains(it.platformId) }
+            if (ok.isEmpty()) {
+                Toast.makeText(this, T.noFavorites(), Toast.LENGTH_SHORT).show()
+                return
+            }
+            showSurprise(ok.random())
             return
         }
         val pid = if (mode == Mode.GAMES) current?.id else null
         val cid = if (mode == Mode.GAMES) currentCollection?.id else null
         Toast.makeText(this, "Picking one...", Toast.LENGTH_SHORT).show()
         io.execute {
-            val g = try { Api.randomGame(base, token, pid, cid) } catch (e: Exception) { null }
+            var g: Game? = null
+            try {
+                for (i in 0 until 10) {
+                    val c = Api.randomGame(base, token, pid, cid) ?: break
+                    if (!hiddenIds.contains(c.platformId)) { g = c; break }
+                }
+            } catch (e: Exception) {
+                g = null
+            }
+            val found: Game? = g
             main.post {
-                if (g == null) Toast.makeText(this, "No game found", Toast.LENGTH_SHORT).show()
-                else showSurprise(g)
+                if (found == null) Toast.makeText(this, "No game found", Toast.LENGTH_SHORT).show()
+                else showSurprise(found)
             }
         }
     }
@@ -833,7 +918,7 @@ class LibraryActivity : AppCompatActivity() {
     // ---------- lijsten ----------
 
     private inner class PlatformAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
-        override fun getItemCount() = platforms.size
+        override fun getItemCount() = shown.size
         override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RecyclerView.ViewHolder {
             val card = LinearLayout(this@LibraryActivity).apply {
                 orientation = LinearLayout.VERTICAL
@@ -864,7 +949,7 @@ class LibraryActivity : AppCompatActivity() {
         }
 
         override fun onBindViewHolder(h: RecyclerView.ViewHolder, pos: Int) {
-            val p = platforms[pos]
+            val p = shown[pos]
             val card = h.itemView as LinearLayout
             val accent = accentFor(p.slug.ifBlank { p.name })
             card.background = tileBg(accent, dp(18).toFloat())
@@ -874,6 +959,7 @@ class LibraryActivity : AppCompatActivity() {
             (card.getChildAt(1) as TextView).text = p.name
             (card.getChildAt(2) as TextView).text = "${p.count} ${T.unit()}"
             card.setOnClickListener { openPlatform(p) }
+            card.setOnLongClickListener { confirmHide(p); true }
         }
     }
 

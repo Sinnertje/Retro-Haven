@@ -62,6 +62,7 @@ class ContinueWidget : AppWidgetProvider() {
                     .putExtra("romId", g.id)
                     .putExtra("name", g.name)
                     .putExtra("cover", g.coverUrl)
+                    .putExtra("pid", g.platformId)
                 views.setOnClickPendingIntent(R.id.w_root, PendingIntent.getActivity(ctx, g.id, intent, flags))
             }
             return views

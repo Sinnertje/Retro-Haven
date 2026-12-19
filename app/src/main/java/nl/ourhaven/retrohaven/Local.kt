@@ -17,7 +17,7 @@ object Local {
             for (i in 0 until arr.length()) {
                 val o = arr.getJSONObject(i)
                 val cover = o.optString("cover", "")
-                out.add(Game(o.getInt("id"), o.getString("name"), if (cover.isBlank()) null else cover))
+                out.add(Game(o.getInt("id"), o.getString("name"), if (cover.isBlank()) null else cover, o.optInt("pid", -1)))
             }
         } catch (e: Exception) {
             // kapotte data: opnieuw beginnen
@@ -28,7 +28,7 @@ object Local {
     private fun write(c: Context, key: String, list: List<Game>) {
         val arr = JSONArray()
         for (g in list) {
-            arr.put(JSONObject().put("id", g.id).put("name", g.name).put("cover", g.coverUrl ?: ""))
+            arr.put(JSONObject().put("id", g.id).put("name", g.name).put("cover", g.coverUrl ?: "").put("pid", g.platformId))
         }
         p(c).edit().putString(key, arr.toString()).apply()
     }
@@ -72,5 +72,13 @@ object Local {
         val set = HashSet<String>(p(c).getStringSet("saves", emptySet()) ?: emptySet())
         if (value) set.add(id.toString()) else set.remove(id.toString())
         p(c).edit().putStringSet("saves", set).apply()
+    }
+
+    /** Systemen die de gebruiker op deze telefoon heeft verborgen. */
+    fun hiddenPlatforms(c: Context): Set<Int> =
+        (p(c).getStringSet("hidden_platforms", emptySet()) ?: emptySet()).mapNotNull { it.toIntOrNull() }.toSet()
+
+    fun setHiddenPlatforms(c: Context, ids: Set<Int>) {
+        p(c).edit().putStringSet("hidden_platforms", ids.map { it.toString() }.toSet()).apply()
     }
 }

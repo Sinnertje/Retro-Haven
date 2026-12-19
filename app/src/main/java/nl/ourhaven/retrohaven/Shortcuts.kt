@@ -24,6 +24,7 @@ object Shortcuts {
                         .putExtra("romId", g.id)
                         .putExtra("name", g.name)
                         .putExtra("cover", g.coverUrl)
+                        .putExtra("pid", g.platformId)
                     list.add(
                         ShortcutInfoCompat.Builder(app, "game_${g.id}")
                             .setShortLabel(g.name.take(24))

@@ -69,7 +69,7 @@ class PlayerActivity : AppCompatActivity() {
         val hasSave = if (intent.hasExtra("hasSave")) intent.getBooleanExtra("hasSave", false) else Local.hasSave(this, romId)
 
         if (savedInstanceState == null) {
-            Local.addRecent(this, Game(romId, gameName, coverUrl))
+            Local.addRecent(this, Game(romId, gameName, coverUrl, intent.getIntExtra("pid", -1)))
             ContinueWidget.refresh(this)
             Shortcuts.update(this)
         }

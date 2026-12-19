@@ -48,7 +48,7 @@ class DetailActivity : AppCompatActivity() {
         }
         token = t
         base = Store.base(this)
-        game = Game(id, intent.getStringExtra("name") ?: "", intent.getStringExtra("cover"))
+        game = Game(id, intent.getStringExtra("name") ?: "", intent.getStringExtra("cover"), intent.getIntExtra("pid", -1))
 
         val root = FrameLayout(this).apply { setBackgroundColor(C.BG) }
 
@@ -185,6 +185,7 @@ class DetailActivity : AppCompatActivity() {
                 .putExtra("romId", game.id)
                 .putExtra("name", game.name)
                 .putExtra("cover", game.coverUrl)
+                .putExtra("pid", game.platformId)
                 .putExtra("hasSave", withSave)
         )
     }

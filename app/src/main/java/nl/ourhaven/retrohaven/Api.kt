@@ -14,7 +14,7 @@ import java.net.URL
 import java.util.concurrent.Executors
 
 data class Platform(val id: Int, val name: String, val count: Int, val slug: String)
-data class Game(val id: Int, val name: String, val coverUrl: String?)
+data class Game(val id: Int, val name: String, val coverUrl: String?, val platformId: Int = -1)
 data class GameCollection(val id: Int, val name: String, val count: Int, val coverUrl: String?)
 data class Page(val items: List<Game>, val total: Int, val chars: Map<String, Int>)
 data class SaveInfo(val saves: Int, val states: Int) {
@@ -119,7 +119,7 @@ object Api {
             val g = items.getJSONObject(i)
             val name = listOf("name", "fs_name_no_ext").map { g.optString(it, "") }
                 .firstOrNull { it.isNotBlank() && it != "null" } ?: "?"
-            out.add(Game(g.getInt("id"), name, coverOf(base, g)))
+            out.add(Game(g.getInt("id"), name, coverOf(base, g), g.optInt("platform_id", -1)))
         }
         val total = if (o.isNull("total")) offset + out.size else o.optInt("total", offset + out.size)
         val chars = LinkedHashMap<String, Int>()
