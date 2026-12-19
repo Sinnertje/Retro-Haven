@@ -301,6 +301,10 @@ class LibraryActivity : AppCompatActivity() {
                     setMargins(dp(4), dp(4), dp(4), dp(4))
                 }
             }
+            val icon = ImageView(this@LibraryActivity).apply {
+                scaleType = ImageView.ScaleType.FIT_START
+                layoutParams = LinearLayout.LayoutParams(dp(56), dp(56)).apply { bottomMargin = dp(10) }
+            }
             val name = TextView(this@LibraryActivity).apply {
                 textSize = 17f
                 setTypeface(typeface, Typeface.BOLD)
@@ -312,6 +316,7 @@ class LibraryActivity : AppCompatActivity() {
                 textSize = 13f
                 setTextColor(Color.parseColor("#9AA0A6"))
             }
+            card.addView(icon)
             card.addView(name)
             card.addView(count)
             return object : RecyclerView.ViewHolder(card) {}
@@ -320,8 +325,11 @@ class LibraryActivity : AppCompatActivity() {
         override fun onBindViewHolder(h: RecyclerView.ViewHolder, pos: Int) {
             val p = platforms[pos]
             val card = h.itemView as LinearLayout
-            (card.getChildAt(0) as TextView).text = p.name
-            (card.getChildAt(1) as TextView).text = "${p.count} games"
+            // RomM bewaart het logo van een systeem als <slug>.ico; ontbreekt het, dan blijft de plek leeg.
+            val url = if (p.slug.isNotBlank()) "$base/assets/platforms/${p.slug}.ico" else null
+            Img.load(card.getChildAt(0) as ImageView, url, base, token)
+            (card.getChildAt(1) as TextView).text = p.name
+            (card.getChildAt(2) as TextView).text = "${p.count} games"
             card.setOnClickListener { openPlatform(p) }
         }
     }

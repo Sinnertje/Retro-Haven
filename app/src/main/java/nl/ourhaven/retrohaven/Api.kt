@@ -13,7 +13,7 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.util.concurrent.Executors
 
-data class Platform(val id: Int, val name: String, val count: Int)
+data class Platform(val id: Int, val name: String, val count: Int, val slug: String)
 data class Game(val id: Int, val name: String, val coverUrl: String?)
 
 class ApiException(val code: Int, message: String) : Exception(message)
@@ -87,7 +87,8 @@ object Api {
             val name = listOf("display_name", "custom_name", "name")
                 .map { o.optString(it, "") }.firstOrNull { it.isNotBlank() && it != "null" } ?: "?"
             val count = o.optInt("rom_count", 0)
-            if (count > 0) out.add(Platform(o.getInt("id"), name, count))
+            val slug = o.optString("slug", "").let { if (it == "null") "" else it }
+            if (count > 0) out.add(Platform(o.getInt("id"), name, count, slug))
         }
         return out.sortedBy { it.name.lowercase() }
     }
