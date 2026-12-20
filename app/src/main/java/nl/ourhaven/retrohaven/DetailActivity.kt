@@ -31,6 +31,7 @@ class DetailActivity : AppCompatActivity() {
     private lateinit var game: Game
 
     private lateinit var metaLine: TextView
+    private lateinit var ratingLine: TextView
     private lateinit var loadBtn: TextView
     private lateinit var heart: TextView
     private lateinit var details: LinearLayout
@@ -85,6 +86,7 @@ class DetailActivity : AppCompatActivity() {
             background = roundBg(C.CARD, dp(14).toFloat())
             roundClip(dp(14).toFloat())
             layoutParams = LinearLayout.LayoutParams(dp(120), dp(162)).apply { marginEnd = dp(16) }
+            transitionName = "cover"
         }
         cover.coverEffects()
         Img.load(cover, game.coverUrl, base, token)
@@ -103,6 +105,13 @@ class DetailActivity : AppCompatActivity() {
             setPadding(0, dp(6), 0, 0)
         }
         titleCol.addView(metaLine)
+        ratingLine = TextView(this).apply {
+            textSize = 15f
+            setTextColor(C.YELLOW)
+            setPadding(0, dp(6), 0, 0)
+            visibility = View.GONE
+        }
+        titleCol.addView(ratingLine)
         head.addView(cover)
         head.addView(titleCol)
         col.addView(head)
@@ -204,6 +213,26 @@ class DetailActivity : AppCompatActivity() {
                     return@post
                 }
                 metaLine.text = listOf(info.platform, info.date.ifBlank { info.year }).filter { it.isNotBlank() }.joinToString("  ·  ")
+                if (info.rating.isNotBlank()) {
+                    ratingLine.text = info.rating
+                    ratingLine.visibility = View.VISIBLE
+                }
+                if (info.screenshots.isNotEmpty()) {
+                    val strip = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+                    for (u in info.screenshots) {
+                        strip.addView(ImageView(this).apply {
+                            scaleType = ImageView.ScaleType.CENTER_CROP
+                            roundClip(dp(10).toFloat())
+                            layoutParams = LinearLayout.LayoutParams(dp(220), dp(124)).apply { marginEnd = dp(8) }
+                            Img.load(this, u, base, token)
+                        })
+                    }
+                    details.addView(android.widget.HorizontalScrollView(this).apply {
+                        isHorizontalScrollBarEnabled = false
+                        setPadding(0, dp(4), 0, dp(14))
+                        addView(strip)
+                    })
+                }
                 if (info.summary.isNotBlank()) {
                     details.addView(TextView(this).apply {
                         text = info.summary

@@ -6,6 +6,7 @@
         <item name="android:navigationBarColor">@android:color/black</item>
         <item name="colorAccent">#6EA8FE</item>
         <item name="android:textColor">#FFFFFF</item>
+        <item name="android:windowActivityTransitions">true</item>
     </style>
 
     <!-- Retro Arcade en Game Boy: lettertype met vaste breedte -->
@@ -19,6 +20,7 @@
         <item name="android:windowBackground">@android:color/darker_gray</item>
         <item name="colorAccent">#5A4B9A</item>
         <item name="android:textColor">#1E1B2E</item>
+        <item name="android:windowActivityTransitions">true</item>
     </style>
 
     <!-- Fantasy Adventure: schreeflettertype -->

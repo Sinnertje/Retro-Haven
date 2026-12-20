@@ -5,6 +5,12 @@ import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.LayerDrawable
+import android.graphics.RenderEffect
+import android.graphics.Shader
+import android.os.Build
+import android.view.animation.OvershootInterpolator
+import androidx.core.app.ActivityOptionsCompat
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -46,6 +52,18 @@ class LibraryActivity : AppCompatActivity() {
     private lateinit var statusRow: LinearLayout
     private lateinit var spinner: ProgressBar
     private lateinit var statusText: TextView
+    private lateinit var topBar: LinearLayout
+    private lateinit var headerBox: LinearLayout
+    private lateinit var heroCard: FrameLayout
+    private lateinit var heroBg: ImageView
+    private lateinit var heroCover: ImageView
+    private lateinit var heroTitle: TextView
+    private lateinit var heroSub: TextView
+    private var heroId = -1
+    private var heroGame: Game? = null
+    private var headerCompact = false
+    private var lastTab: Mode? = null
+    private var lastShared: View? = null
     private lateinit var railRow: LinearLayout
     private lateinit var railHint: TextView
     private val railChips = ArrayList<TextView>()
@@ -127,7 +145,7 @@ class LibraryActivity : AppCompatActivity() {
         }
 
         // ---- bovenbalk ----
-        val bar = LinearLayout(this).apply {
+        topBar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(12), dp(10), dp(8), dp(6))
@@ -166,11 +184,11 @@ class LibraryActivity : AppCompatActivity() {
             setPadding(dp(10), dp(6), dp(12), dp(6))
             setOnClickListener { showSettings() }
         }
-        bar.addView(backBtn)
-        bar.addView(logo)
-        bar.addView(title)
-        bar.addView(dice)
-        bar.addView(logout)
+        topBar.addView(backBtn)
+        topBar.addView(logo)
+        topBar.addView(title)
+        topBar.addView(dice)
+        topBar.addView(logout)
 
         // ---- zoekveld ----
         search = EditText(this).apply {
@@ -285,13 +303,113 @@ class LibraryActivity : AppCompatActivity() {
             visibility = View.GONE
         }
 
+        // ---- grote "Continue"-kaart en de rij daaronder: samen de kop van het systemenscherm ----
+        heroBg = ImageView(this).apply {
+            scaleType = ImageView.ScaleType.CENTER_CROP
+            alpha = if (C.LIGHT) 0.35f else 0.55f
+            if (Build.VERSION.SDK_INT >= 31) setRenderEffect(RenderEffect.createBlurEffect(40f, 40f, Shader.TileMode.CLAMP))
+        }
+        val heroScrim = View(this).apply {
+            background = GradientDrawable(
+                GradientDrawable.Orientation.LEFT_RIGHT,
+                intArrayOf(
+                    Color.argb(235, Color.red(C.BG), Color.green(C.BG), Color.blue(C.BG)),
+                    Color.argb(90, Color.red(C.BG), Color.green(C.BG), Color.blue(C.BG))
+                )
+            )
+        }
+        heroCover = ImageView(this).apply {
+            scaleType = ImageView.ScaleType.CENTER_CROP
+            roundClip(dp(12).toFloat())
+            coverEffects()
+            layoutParams = LinearLayout.LayoutParams(dp(96), dp(130)).apply { marginEnd = dp(14) }
+        }
+        heroTitle = TextView(this).apply {
+            heading(19f)
+            setTextColor(C.TEXT)
+            maxLines = 2
+            ellipsize = TextUtils.TruncateAt.END
+            setPadding(0, dp(4), 0, 0)
+        }
+        heroSub = TextView(this).apply {
+            textSize = 13f
+            setTextColor(C.MUTED)
+            setPadding(0, dp(4), 0, dp(10))
+        }
+        val heroLabel = TextView(this).apply {
+            text = T.continueLabel()
+            textSize = 12f
+            setTypeface(C.BODY, Typeface.BOLD)
+            setTextColor(C.ORANGE)
+            letterSpacing = 0.06f
+        }
+        val heroPlay = TextView(this).apply {
+            text = T.play()
+            textSize = 15f
+            setTypeface(C.BODY, Typeface.BOLD)
+            setTextColor(C.PLAY_TEXT)
+            gravity = Gravity.CENTER
+            background = roundBg(C.PLAY_BG, dp(22).toFloat())
+            setPadding(dp(22), 0, dp(22), 0)
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(42))
+            setOnClickListener {
+                val g = heroGame ?: return@setOnClickListener
+                startActivity(
+                    Intent(this@LibraryActivity, PlayerActivity::class.java)
+                        .putExtra("romId", g.id)
+                        .putExtra("name", g.name)
+                        .putExtra("cover", g.coverUrl)
+                        .putExtra("pid", g.platformId)
+                )
+            }
+        }
+        val heroText = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            addView(heroLabel)
+            addView(heroTitle)
+            addView(heroSub)
+            addView(heroPlay)
+        }
+        val heroRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(14), dp(14), dp(14), dp(14))
+            addView(heroCover)
+            addView(heroText)
+        }
+        heroCard = FrameLayout(this).apply {
+            roundClip(dp(20).toFloat())
+            background = roundBg(C.CARD, dp(20).toFloat())
+            visibility = View.GONE
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                setMargins(dp(4), dp(4), dp(4), dp(10))
+            }
+            addView(heroBg, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+            addView(heroScrim, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+            addView(heroRow, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+            pressScale(0.97f)
+            setOnClickListener { heroGame?.let { play(it, heroCover) } }
+        }
+        headerBox = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(heroCard)
+            addView(railRow)
+            addView(railHint)
+            addView(recentList)
+        }
+
         // ---- hoofdlijst ----
         recycler = RecyclerView(this).apply {
             layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
             clipToPadding = false
-            setPadding(dp(8), dp(4), dp(8), dp(12))
+            setPadding(dp(8), dp(4), dp(8), dp(96))
             addOnScrollListener(object : RecyclerView.OnScrollListener() {
                 override fun onScrolled(rv: RecyclerView, dx: Int, dy: Int) {
+                    val off = rv.computeVerticalScrollOffset()
+                    if (!headerCompact && off > dp(140)) setHeaderCompact(true)
+                    else if (headerCompact && off < dp(24)) setHeaderCompact(false)
                     if (dy <= 0 || (mode != Mode.GAMES && mode != Mode.SEARCH)) return
                     val lm = rv.layoutManager as? GridLayoutManager ?: return
                     if (lm.findLastVisibleItemPosition() >= games.size - 12) loadMoreGames()
@@ -306,7 +424,7 @@ class LibraryActivity : AppCompatActivity() {
             visibility = View.GONE
             background = roundBg(C.SCRIM, dp(11).toFloat())
             layoutParams = FrameLayout.LayoutParams(dp(24), ViewGroup.LayoutParams.MATCH_PARENT, Gravity.END).apply {
-                setMargins(0, dp(8), dp(2), dp(8))
+                setMargins(0, dp(8), dp(2), dp(96))
             }
             setOnTouchListener { v, e ->
                 if (e.action == android.view.MotionEvent.ACTION_DOWN || e.action == android.view.MotionEvent.ACTION_MOVE) {
@@ -333,8 +451,9 @@ class LibraryActivity : AppCompatActivity() {
         // ---- onderbalk met tabbladen: getekend icoon boven het label, de actieve tab heeft een pil ----
         val tabs = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            setBackgroundColor(C.BAR)
-            setPadding(dp(6), dp(6), dp(6), dp(8))
+            background = roundBg(C.BAR, dp(30).toFloat()).apply { setStroke(dp(1), blend(C.TEXT, C.BAR, 0.14f)) }
+            elevation = dp(12).toFloat()
+            setPadding(dp(8), dp(6), dp(8), dp(6))
         }
         fun tab(m: Mode, kind: Int, label: String, action: () -> Unit) {
             val icon = NavIcon(this, kind)
@@ -360,6 +479,7 @@ class LibraryActivity : AppCompatActivity() {
                 addView(pill)
                 addView(tv)
                 setOnClickListener { action() }
+                pressScale(0.9f)
             }
             tabs.addView(col)
         }
@@ -367,16 +487,18 @@ class LibraryActivity : AppCompatActivity() {
         tab(Mode.FAVORITES, 1, T.tabFavorites()) { showFavorites() }
         tab(Mode.COLLECTIONS, 2, T.tabCollections()) { showCollections() }
         tab(Mode.SEARCH, 3, T.tabSearch()) { showSearch() }
+        listFrame.addView(
+            tabs,
+            FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM).apply {
+                setMargins(dp(14), 0, dp(14), dp(10))
+            }
+        )
 
-        root.addView(bar)
+        root.addView(topBar)
         root.addView(search)
         root.addView(optionsScroll)
         root.addView(statusRow)
-        root.addView(railRow)
-        root.addView(railHint)
-        root.addView(recentList)
         root.addView(listFrame)
-        root.addView(tabs)
         setContentView(root)
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
@@ -395,6 +517,8 @@ class LibraryActivity : AppCompatActivity() {
         super.onResume()
         if (!::base.isInitialized) return
         starting = false
+        lastShared?.transitionName = null
+        lastShared = null
         refreshFavs()
         refreshRecent()
         refreshSaves()
@@ -522,7 +646,7 @@ class LibraryActivity : AppCompatActivity() {
     private fun showThemes() {
         AlertDialog.Builder(this)
             .setTitle("Theme")
-            .setSingleChoiceItems(Themes.names.toTypedArray(), Themes.currentIndex(this)) { d, which ->
+            .setSingleChoiceItems(Themes.names(this).toTypedArray(), Themes.currentIndex(this)) { d, which ->
                 Themes.set(this, which)
                 d.dismiss()
                 recreate()
@@ -638,6 +762,7 @@ class LibraryActivity : AppCompatActivity() {
             railTab == 1 -> if (newLoading) "Loading..." else "Nothing new found."
             else -> "Play a game for a while and it shows up here."
         }
+        refreshHero()
         railHint.text = hint ?: ""
         railHint.visibility = if (hint != null) View.VISIBLE else View.GONE
         if (sys && railTab == 1) ensureNew()
@@ -679,6 +804,26 @@ class LibraryActivity : AppCompatActivity() {
             .setItems(labels.toTypedArray()) { _, which -> actions[which]() }
             .setNegativeButton("Cancel", null)
             .show()
+    }
+
+    private fun refreshHero() {
+        val g = Local.recent(this).firstOrNull { !hiddenIds.contains(it.platformId) }
+        heroGame = g
+        if (g == null) {
+            heroCard.visibility = View.GONE
+            return
+        }
+        heroCard.visibility = View.VISIBLE
+        heroTitle.text = g.name
+        val plat = platforms.firstOrNull { it.id == g.platformId }?.name
+        val t = Local.playTimeOf(this, g.id)
+        heroSub.text = listOfNotNull(plat, if (t > 0) Local.formatTime(t) + " played" else null).joinToString("  ·  ")
+        heroSub.visibility = if (heroSub.text.isBlank()) View.GONE else View.VISIBLE
+        if (heroId != g.id) {
+            heroId = g.id
+            Img.load(heroCover, g.coverUrl, base, token)
+            Img.load(heroBg, g.coverUrl, base, token)
+        }
     }
 
     /** Haalt de nieuwst toegevoegde games op (hoogstens elke 10 minuten opnieuw). */
@@ -795,10 +940,33 @@ class LibraryActivity : AppCompatActivity() {
             tabIcons[m]?.tint = if (on) C.ORANGE else C.MUTED
             tabPills[m]?.background = if (on) roundBg(pillColor, dp(16).toFloat()) else null
         }
+        if (lastTab != active) {
+            tabIcons[active]?.let {
+                it.scaleX = 0.7f
+                it.scaleY = 0.7f
+                it.animate().scaleX(1f).scaleY(1f).setDuration(260).setInterpolator(OvershootInterpolator(2.2f)).start()
+            }
+            lastTab = active
+        }
+        recycler.alpha = 0f
+        recycler.animate().alpha(1f).setDuration(200).start()
+    }
+
+    /** Titelbalk kleiner maken als je omlaag scrolt, zodat er meer games in beeld zijn. */
+    private fun setHeaderCompact(on: Boolean) {
+        if (on == headerCompact) return
+        headerCompact = on
+        title.heading(if (on) 17f else 22f)
+        topBar.setPadding(dp(12), dp(if (on) 4 else 10), dp(8), dp(if (on) 2 else 6))
+        val sz = dp(if (on) 26 else 34)
+        val lp = logo.layoutParams as LinearLayout.LayoutParams
+        lp.width = sz
+        lp.height = sz
+        logo.layoutParams = lp
     }
 
     private fun setGamesView() {
-        recycler.setPadding(dp(8), dp(4), dp(28), dp(12))
+        recycler.setPadding(dp(8), dp(4), dp(28), dp(96))
         val wide = resources.displayMetrics.widthPixels > dp(700)
         val cols = when (viewMode) {
             0 -> if (wide) 5 else 3
@@ -813,6 +981,7 @@ class LibraryActivity : AppCompatActivity() {
         title.text = titleText
         backBtn.visibility = if (back) View.VISIBLE else View.GONE
         logo.visibility = if (back) View.GONE else View.VISIBLE
+        setHeaderCompact(false)
         updateOptions()
     }
 
@@ -829,8 +998,12 @@ class LibraryActivity : AppCompatActivity() {
         search.visibility = View.GONE
         header("Retro Haven", false)
         highlightTab(Mode.SYSTEMS)
-        recycler.setPadding(dp(8), dp(4), dp(8), dp(12))
-        recycler.layoutManager = GridLayoutManager(this, 2)
+        recycler.setPadding(dp(8), dp(4), dp(8), dp(96))
+        recycler.layoutManager = GridLayoutManager(this, 2).apply {
+            spanSizeLookup = object : GridLayoutManager.SpanSizeLookup() {
+                override fun getSpanSize(position: Int) = if (position == 0) 2 else 1
+            }
+        }
         recycler.adapter = platformAdapter
         refreshRecent()
         showStatus(if (platforms.isEmpty()) "Loading systems..." else statusForSystems(), platforms.isEmpty())
@@ -844,6 +1017,7 @@ class LibraryActivity : AppCompatActivity() {
                     platforms.clear()
                     platforms.addAll(list)
                     refreshShown()
+                    refreshHero()
                     if (mode == Mode.SYSTEMS) showStatus(statusForSystems())
                 }
             } catch (e: ApiException) {
@@ -917,7 +1091,7 @@ class LibraryActivity : AppCompatActivity() {
         header(T.collections(), false)
         highlightTab(Mode.COLLECTIONS)
         refreshRecent()
-        recycler.setPadding(dp(8), dp(4), dp(8), dp(12))
+        recycler.setPadding(dp(8), dp(4), dp(8), dp(96))
         recycler.layoutManager = GridLayoutManager(this, 2)
         recycler.adapter = collectionAdapter
         if (collectionsLoaded) {
@@ -1048,14 +1222,19 @@ class LibraryActivity : AppCompatActivity() {
     }
 
     /** Opent de gamepagina (info, Play en Stand laden). */
-    private fun play(g: Game) {
-        startActivity(
-            Intent(this, DetailActivity::class.java)
-                .putExtra("romId", g.id)
-                .putExtra("name", g.name)
-                .putExtra("cover", g.coverUrl)
-                .putExtra("pid", g.platformId)
-        )
+    private fun play(g: Game, from: View? = null) {
+        val i = Intent(this, DetailActivity::class.java)
+            .putExtra("romId", g.id)
+            .putExtra("name", g.name)
+            .putExtra("cover", g.coverUrl)
+            .putExtra("pid", g.platformId)
+        if (from != null && g.coverUrl != null) {
+            from.transitionName = "cover"
+            lastShared = from
+            startActivity(i, ActivityOptionsCompat.makeSceneTransitionAnimation(this, from, "cover").toBundle())
+        } else {
+            startActivity(i)
+        }
     }
 
     /** Kiest een willekeurige game uit het systeem, de collectie, de favorieten of de hele bibliotheek. */
@@ -1155,6 +1334,7 @@ class LibraryActivity : AppCompatActivity() {
         }
         card.addView(frame)
         card.addView(name)
+        card.pressScale(0.96f)
         return card
     }
 
@@ -1170,7 +1350,7 @@ class LibraryActivity : AppCompatActivity() {
             star.text = if (favIds.contains(g.id)) T.starOn() else T.starOff()
             star.setOnClickListener { toggleFav(g, star) }
         }
-        card.setOnClickListener { play(g) }
+        card.setOnClickListener { play(g, img) }
     }
 
     private fun toggleFav(g: Game, star: TextView) {
@@ -1230,6 +1410,7 @@ class LibraryActivity : AppCompatActivity() {
         row.addView(name)
         row.addView(badge)
         row.addView(star)
+        row.pressScale(0.98f)
         return row
     }
 
@@ -1241,52 +1422,86 @@ class LibraryActivity : AppCompatActivity() {
         val star = row.getChildAt(3) as TextView
         star.text = if (favIds.contains(g.id)) T.starOn() else T.starOff()
         star.setOnClickListener { toggleFav(g, star) }
-        row.setOnClickListener { play(g) }
+        row.setOnClickListener { play(g, img) }
     }
 
     // ---------- lijsten ----------
 
     private inner class PlatformAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
-        override fun getItemCount() = shown.size
+        override fun getItemCount() = shown.size + 1
+        override fun getItemViewType(position: Int) = if (position == 0) 1 else 0
         override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RecyclerView.ViewHolder {
+            if (viewType == 1) {
+                (headerBox.parent as? ViewGroup)?.removeView(headerBox)
+                headerBox.layoutParams = RecyclerView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+                return object : RecyclerView.ViewHolder(headerBox) {}
+            }
             val card = LinearLayout(this@LibraryActivity).apply {
                 orientation = LinearLayout.VERTICAL
-                setPadding(dp(16), dp(16), dp(16), dp(16))
+                setPadding(dp(14), dp(12), dp(14), dp(14))
                 layoutParams = RecyclerView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
                     setMargins(dp(4), dp(4), dp(4), dp(4))
                 }
             }
+            val glow = View(this@LibraryActivity).apply {
+                layoutParams = FrameLayout.LayoutParams(dp(110), dp(110), Gravity.CENTER)
+            }
             val icon = ImageView(this@LibraryActivity).apply {
-                scaleType = ImageView.ScaleType.FIT_START
-                layoutParams = LinearLayout.LayoutParams(dp(56), dp(56)).apply { bottomMargin = dp(10) }
+                scaleType = ImageView.ScaleType.FIT_CENTER
+                background = android.graphics.drawable.ColorDrawable(Color.TRANSPARENT)
+                layoutParams = FrameLayout.LayoutParams(dp(72), dp(72), Gravity.CENTER)
+            }
+            val badge = TextView(this@LibraryActivity).apply {
+                textSize = 11f
+                setTypeface(C.BODY, Typeface.BOLD)
+                setTextColor(Color.WHITE)
+                background = roundBg(Color.argb(120, 0, 0, 0), dp(10).toFloat())
+                setPadding(dp(8), dp(2), dp(8), dp(2))
+                layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.END)
+            }
+            val top = FrameLayout(this@LibraryActivity).apply {
+                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(96))
+                addView(glow)
+                addView(icon)
+                addView(badge)
             }
             val name = TextView(this@LibraryActivity).apply {
-                heading(17f)
+                heading(16f)
                 setTextColor(C.ON_CARD)
+                minLines = 2
                 maxLines = 2
+                gravity = Gravity.CENTER
                 ellipsize = TextUtils.TruncateAt.END
+                setPadding(0, dp(6), 0, 0)
             }
-            val count = TextView(this@LibraryActivity).apply {
-                textSize = 13f
-                setTextColor(C.ON_CARD_MUTED)
-            }
-            card.addView(icon)
+            card.addView(top)
             card.addView(name)
-            card.addView(count)
             card.tileEffects()
+            card.pressScale(0.96f)
             return object : RecyclerView.ViewHolder(card) {}
         }
 
         override fun onBindViewHolder(h: RecyclerView.ViewHolder, pos: Int) {
-            val p = shown[pos]
+            if (pos == 0) return
+            val p = shown[pos - 1]
             val card = h.itemView as LinearLayout
             val accent = accentFor(p.slug.ifBlank { p.name })
-            card.background = tileBg(accent, dp(18).toFloat())
+            card.background = LayerDrawable(arrayOf<android.graphics.drawable.Drawable>(tileBg(accent, dp(18).toFloat()), DotsDrawable(resources.displayMetrics.density)))
+            val top = card.getChildAt(0) as FrameLayout
+            top.getChildAt(0).background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                gradientType = GradientDrawable.RADIAL_GRADIENT
+                gradientRadius = dp(55).toFloat()
+                colors = intArrayOf(
+                    Color.argb(150, Color.red(accent), Color.green(accent), Color.blue(accent)),
+                    Color.argb(0, Color.red(accent), Color.green(accent), Color.blue(accent))
+                )
+            }
             // RomM bewaart het logo van een systeem als <slug>.ico; ontbreekt het, dan blijft de plek leeg.
             val url = if (p.slug.isNotBlank()) "$base/assets/platforms/${p.slug}.ico" else null
-            Img.load(card.getChildAt(0) as ImageView, url, base, token)
+            Img.load(top.getChildAt(1) as ImageView, url, base, token)
+            (top.getChildAt(2) as TextView).text = "${p.count}"
             (card.getChildAt(1) as TextView).text = p.name
-            (card.getChildAt(2) as TextView).text = "${p.count} ${T.unit()}"
             card.setOnClickListener { openPlatform(p) }
             card.setOnLongClickListener { confirmHide(p); true }
         }

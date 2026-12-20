@@ -3,6 +3,7 @@ package nl.ourhaven.retrohaven
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.drawable.BitmapDrawable
 import android.os.Handler
 import android.os.Looper
 import android.util.LruCache
@@ -22,7 +23,8 @@ data class SaveInfo(val saves: Int, val states: Int) {
 }
 data class GameInfo(
     val platform: String, val year: String, val date: String, val genres: String, val size: String, val summary: String,
-    val players: String, val ageRating: String, val developers: String, val publishers: String, val companies: String
+    val players: String, val ageRating: String, val developers: String, val publishers: String, val companies: String,
+    val rating: String = "", val screenshots: List<String> = emptyList()
 )
 
 class ApiException(val code: Int, message: String) : Exception(message)
@@ -223,12 +225,31 @@ object Api {
         val bytes = o.optLong("fs_size_bytes", 0L)
         val size = if (bytes > 0) "%.1f MB".format(bytes / 1048576.0) else ""
         val players = pick("player_count").joinToString(", ")
+        // screenshots en beoordeling (veldnamen niet geverifieerd; wat ontbreekt blijft leeg)
+        val shots = ArrayList<String>()
+        for (key in listOf("merged_screenshots", "url_screenshots")) {
+            val arr = o.optJSONArray(key) ?: continue
+            for (i in 0 until arr.length()) pathToUrl(base, arr.optString(i, ""))?.let { shots.add(it) }
+            if (shots.isNotEmpty()) break
+        }
+        var rate = 0.0
+        for (mk in metaKeys) {
+            val m = o.optJSONObject(mk) ?: continue
+            for (k in listOf("total_rating", "aggregated_rating", "average_rating", "rating")) {
+                val v = m.optDouble(k, 0.0)
+                if (!v.isNaN() && v > 0) { rate = v; break }
+            }
+            if (rate > 0) break
+        }
+        if (rate <= 0) rate = o.optDouble("average_rating", 0.0).let { if (it.isNaN()) 0.0 else it }
+        val stars = if (rate > 10) rate / 20.0 else rate / 2.0
+        val ratingText = if (rate > 0) "★ %.1f / 5".format(java.util.Locale.US, stars.coerceAtMost(5.0)) else ""
         return GameInfo(
             platform, year, date, pick("genres").joinToString(", "), size, summary,
             if (players.isBlank()) "" else "$players players",
             pick("age_ratings").take(4).joinToString(", "),
             pick("developers").joinToString(", "), pick("publishers").joinToString(", "),
-            pick("companies").joinToString(", ")
+            pick("companies").joinToString(", "), ratingText, shots.take(10)
         )
     }
 
@@ -277,8 +298,10 @@ object Img {
     fun load(view: ImageView, url: String?, base: String, token: String?) {
         view.tag = url
         view.setImageDrawable(null)
+        if (view.background is ShimmerDrawable) view.background = null
         if (url == null) return
         cache.get(url)?.let { view.setImageBitmap(it); return }
+        if (view.background == null) view.background = ShimmerDrawable()
         pool.execute {
             val bmp = try {
                 val c = URL(url).openConnection() as HttpURLConnection
@@ -291,7 +314,19 @@ object Img {
             }
             main.post {
                 if (bmp != null) cache.put(url, bmp)
-                if (view.tag == url && bmp != null) view.setImageBitmap(bmp)
+                if (view.tag == url) {
+                    if (view.background is ShimmerDrawable) view.background = null
+                    if (bmp != null) {
+                        val d = BitmapDrawable(view.resources, bmp)
+                        d.alpha = 0
+                        view.setImageDrawable(d)
+                        android.animation.ValueAnimator.ofInt(0, 255).apply {
+                            duration = 240
+                            addUpdateListener { d.alpha = it.animatedValue as Int }
+                            start()
+                        }
+                    }
+                }
             }
         }
     }

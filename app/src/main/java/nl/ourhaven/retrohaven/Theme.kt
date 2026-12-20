@@ -8,7 +8,11 @@ import android.graphics.Color
 import android.graphics.ColorFilter
 import android.graphics.ColorMatrix
 import android.graphics.ColorMatrixColorFilter
+import android.graphics.LinearGradient
 import android.graphics.Outline
+import android.graphics.Shader
+import android.os.Build
+import android.os.SystemClock
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
@@ -17,6 +21,7 @@ import android.graphics.Typeface
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewOutlineProvider
 import android.widget.ImageView
@@ -124,17 +129,44 @@ object Themes {
         )
     )
 
-    val names: List<String> get() = list.map { it.name }
+    /** Material You: kleuren uit het behang (Android 12 en nieuwer). */
+    private fun dynamic(c: Context): Palette {
+        fun col(id: Int) = c.getColor(id)
+        return Palette(
+            "you", "Material You", R.style.Theme_RetroHaven,
+            col(android.R.color.system_neutral1_900), col(android.R.color.system_neutral2_800),
+            col(android.R.color.system_neutral1_50), col(android.R.color.system_neutral2_300),
+            col(android.R.color.system_accent1_200), col(android.R.color.system_accent3_200), Color.parseColor("#F2B8B5"),
+            intArrayOf(
+                col(android.R.color.system_accent1_300), col(android.R.color.system_accent2_300),
+                col(android.R.color.system_accent3_300), col(android.R.color.system_accent1_500),
+                col(android.R.color.system_accent3_500)
+            ),
+            col(android.R.color.system_neutral1_800), Color.argb(45, 255, 255, 255), Color.argb(120, 255, 255, 255),
+            col(android.R.color.system_accent1_100), col(android.R.color.system_accent1_900),
+            Color.argb(150, 0, 0, 0), 1.2f, 0, Color.TRANSPARENT,
+            scan = false, pixel = false, gb = false, light = false, mono = false
+        )
+    }
+
+    private fun all(c: Context): List<Palette> = if (Build.VERSION.SDK_INT >= 31) list + dynamic(c) else list
+
+    fun names(c: Context): List<String> = all(c).map { it.name }
     private fun prefs(c: Context) = c.getSharedPreferences("retro", Context.MODE_PRIVATE)
     private fun current(c: Context): Palette {
         val id = prefs(c).getString("theme", "neon")
-        return list.firstOrNull { it.id == id } ?: list[0]
+        val l = all(c)
+        return l.firstOrNull { it.id == id } ?: l[0]
     }
 
-    fun currentIndex(c: Context): Int = list.indexOf(current(c))
+    fun currentIndex(c: Context): Int {
+        val id = current(c).id
+        return all(c).indexOfFirst { it.id == id }.coerceAtLeast(0)
+    }
     fun currentName(c: Context): String = current(c).name
     fun set(c: Context, index: Int) {
-        prefs(c).edit().putString("theme", list[index.coerceIn(0, list.size - 1)].id).apply()
+        val l = all(c)
+        prefs(c).edit().putString("theme", l[index.coerceIn(0, l.size - 1)].id).apply()
     }
 
     /** Vult C met de kleuren van het gekozen thema. */
@@ -322,4 +354,68 @@ object T {
     fun noFavorites() =
         if (f) "♡  Your quest log is empty. Tap the heart on a game." else "☆  No favorites yet. Tap the star on a game."
     fun loading() = if (f) "Entering the adventure..." else "Loading game..."
+}
+
+/** Grijs blokje met een zacht glanzend streepje, tot een hoesje of plaatje is binnengekomen. */
+class ShimmerDrawable : Drawable() {
+    private val base = Paint().apply { color = blend(C.TEXT, C.CARD, 0.09f) }
+    private val hi = Paint()
+
+    override fun draw(canvas: Canvas) {
+        val b = bounds
+        val w = b.width().toFloat()
+        if (w <= 0f) return
+        canvas.drawRect(b, base)
+        val t = (SystemClock.uptimeMillis() % 1400L) / 1400f
+        val x = b.left + (t * 2f - 0.5f) * w
+        val clear = Color.argb(0, 255, 255, 255)
+        val peak = Color.argb(if (C.LIGHT) 90 else 40, 255, 255, 255)
+        hi.shader = LinearGradient(x, 0f, x + w * 0.6f, 0f, intArrayOf(clear, peak, clear), floatArrayOf(0f, 0.5f, 1f), Shader.TileMode.CLAMP)
+        canvas.drawRect(b, hi)
+        invalidateSelf()
+    }
+
+    override fun setAlpha(alpha: Int) {}
+    override fun setColorFilter(colorFilter: ColorFilter?) {}
+    @Suppress("DEPRECATION", "OVERRIDE_DEPRECATION")
+    override fun getOpacity(): Int = PixelFormat.OPAQUE
+}
+
+/** Heel fijn stippenpatroon over een tegel. */
+class DotsDrawable(private val d: Float) : Drawable() {
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = if (C.LIGHT) Color.argb(22, 0, 0, 0) else Color.argb(24, 255, 255, 255)
+    }
+
+    override fun draw(canvas: Canvas) {
+        val step = 12f * d
+        var row = 0
+        var y = bounds.top + 9f * d
+        while (y < bounds.bottom - 8f * d) {
+            var x = bounds.left + 9f * d + (if (row % 2 == 0) 0f else step / 2f)
+            while (x < bounds.right - 8f * d) {
+                canvas.drawCircle(x, y, 1.1f * d, paint)
+                x += step
+            }
+            y += step
+            row++
+        }
+    }
+
+    override fun setAlpha(alpha: Int) {}
+    override fun setColorFilter(colorFilter: ColorFilter?) {}
+    @Suppress("DEPRECATION", "OVERRIDE_DEPRECATION")
+    override fun getOpacity(): Int = PixelFormat.TRANSLUCENT
+}
+
+/** Het ding krimpt een beetje als je erop drukt en veert terug. */
+@android.annotation.SuppressLint("ClickableViewAccessibility")
+fun View.pressScale(amount: Float = 0.95f) {
+    setOnTouchListener { v, e ->
+        when (e.actionMasked) {
+            MotionEvent.ACTION_DOWN -> v.animate().scaleX(amount).scaleY(amount).setDuration(90).start()
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> v.animate().scaleX(1f).scaleY(1f).setDuration(160).start()
+        }
+        false
+    }
 }
