@@ -100,9 +100,13 @@ object Local {
         val key = g.id.toString()
         val old = o.optJSONObject(key)
         val total = (old?.optLong("ms", 0L) ?: 0L) + ms
+        val years = old?.optJSONObject("y") ?: JSONObject()
+        val yk = java.time.Year.now().value.toString()
+        years.put(yk, years.optLong(yk, 0L) + ms)
         o.put(
             key,
-            JSONObject().put("id", g.id).put("name", g.name).put("cover", g.coverUrl ?: "").put("pid", g.platformId).put("ms", total)
+            JSONObject().put("id", g.id).put("name", g.name).put("cover", g.coverUrl ?: "").put("pid", g.platformId)
+                .put("ms", total).put("y", years)
         )
         p(c).edit().putString("playtime", o.toString()).apply()
     }
@@ -124,6 +128,54 @@ object Local {
         val o = readPlay(c)
         o.remove(id.toString())
         p(c).edit().putString("playtime", o.toString()).apply()
+    }
+
+    /** Speeltijd van dit jaar (telt pas mee vanaf de versie die dit bijhoudt). */
+    fun playTimeThisYear(c: Context): Long {
+        val o = readPlay(c)
+        val yk = java.time.Year.now().value.toString()
+        var sum = 0L
+        val keys = o.keys()
+        while (keys.hasNext()) sum += o.optJSONObject(keys.next())?.optJSONObject("y")?.optLong(yk, 0L) ?: 0L
+        return sum
+    }
+
+    // ---------- status per game: 1 backlog, 2 playing, 3 finished ----------
+
+    private fun readStatus(c: Context): JSONObject =
+        try { JSONObject(p(c).getString("status", "{}") ?: "{}") } catch (e: Exception) { JSONObject() }
+
+    fun statusOf(c: Context, id: Int): Int = readStatus(c).optJSONObject(id.toString())?.optInt("s", 0) ?: 0
+
+    fun setStatus(c: Context, g: Game, s: Int) {
+        val o = readStatus(c)
+        if (s == 0) o.remove(g.id.toString())
+        else o.put(g.id.toString(), JSONObject().put("id", g.id).put("name", g.name).put("cover", g.coverUrl ?: "").put("pid", g.platformId).put("s", s))
+        p(c).edit().putString("status", o.toString()).apply()
+    }
+
+    fun statusMap(c: Context): Map<Int, Int> {
+        val o = readStatus(c)
+        val out = HashMap<Int, Int>()
+        val keys = o.keys()
+        while (keys.hasNext()) {
+            val e = o.optJSONObject(keys.next()) ?: continue
+            out[e.optInt("id")] = e.optInt("s", 0)
+        }
+        return out
+    }
+
+    fun statusGames(c: Context, s: Int): List<Game> {
+        val o = readStatus(c)
+        val out = ArrayList<Game>()
+        val keys = o.keys()
+        while (keys.hasNext()) {
+            val e = o.optJSONObject(keys.next()) ?: continue
+            if (e.optInt("s", 0) != s) continue
+            val cover = e.optString("cover", "")
+            out.add(Game(e.optInt("id"), e.optString("name"), if (cover.isBlank()) null else cover, e.optInt("pid", -1)))
+        }
+        return out
     }
 
     fun playTimeOf(c: Context, id: Int): Long = readPlay(c).optJSONObject(id.toString())?.optLong("ms", 0L) ?: 0L

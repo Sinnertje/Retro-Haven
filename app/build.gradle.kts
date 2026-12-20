@@ -13,7 +13,7 @@ android {
         targetSdk = 34
         // Op GitHub is het versienummer gelijk aan het buildnummer (zie de workflow), zodat de app zelf kan vergelijken.
         versionCode = (project.findProperty("buildNumber") as String?)?.toIntOrNull() ?: 8
-        versionName = "0.9.0"
+        versionName = "0.10.0"
     }
 
     // Vaste (openbare) sleutel, zodat nieuwe builds over de oude heen te installeren zijn.
@@ -46,4 +46,6 @@ dependencies {
     implementation("androidx.core:core-ktx:1.13.1")
     implementation("androidx.appcompat:appcompat:1.7.0")
     implementation("androidx.recyclerview:recyclerview:1.3.2")
+    implementation("androidx.window:window:1.3.0")
+    implementation("androidx.window:window-java:1.3.0")
 }

@@ -1,7 +1,17 @@
 package nl.ourhaven.retrohaven
 
 import android.annotation.SuppressLint
+import android.content.ContentValues
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Rect
+import android.provider.MediaStore
+import android.view.PixelCopy
+import androidx.core.content.ContextCompat
+import androidx.window.java.layout.WindowInfoTrackerCallbackAdapter
+import androidx.window.layout.FoldingFeature
+import androidx.window.layout.WindowInfoTracker
+import androidx.window.layout.WindowLayoutInfo
 import android.content.pm.ActivityInfo
 import android.content.res.ColorStateList
 import android.graphics.Color
@@ -58,6 +68,14 @@ class PlayerActivity : AppCompatActivity() {
     private var tickStart = 0L
     private var fastForward = false
     private var quitting = false
+    private lateinit var menuBtn: TextView
+    private lateinit var controller: ControllerView
+    private lateinit var pauseView: View
+    private var gameTitle = ""
+    private var foldTop = -1
+    private var flexTop = -1
+    private var tracker: WindowInfoTrackerCallbackAdapter? = null
+    private val layoutListener = androidx.core.util.Consumer<WindowLayoutInfo> { info -> onLayoutInfo(info) }
 
     /** Kleine brug naar het webvenster: laat de telefoon trillen als een aanraakknop wordt ingedrukt. */
     inner class Bridge {
@@ -89,6 +107,7 @@ class PlayerActivity : AppCompatActivity() {
             return
         }
         val gameName = intent.getStringExtra("name") ?: ""
+        gameTitle = gameName
         val coverUrl = intent.getStringExtra("cover")
         val baseHost = java.net.URI(base).host
         // Staat er al een bewaarstand? Dan drukken we niet zelf op Play, zodat de keuzelijst van RomM zichtbaar blijft.
@@ -97,6 +116,7 @@ class PlayerActivity : AppCompatActivity() {
         game = Game(romId, gameName, coverUrl, intent.getIntExtra("pid", -1))
         if (savedInstanceState == null) {
             Local.addRecent(this, Game(romId, gameName, coverUrl, intent.getIntExtra("pid", -1)))
+            if (Local.statusOf(this, romId) == 0) Local.setStatus(this, Game(romId, gameName, coverUrl, intent.getIntExtra("pid", -1)), 2)
             ContinueWidget.refresh(this)
             Shortcuts.update(this)
         }
@@ -112,13 +132,18 @@ class PlayerActivity : AppCompatActivity() {
         web = WebView(this)
         web.setBackgroundColor(Color.BLACK)
         root.addView(web, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        controller = ControllerView(this) { idx, down ->
+            sendInput(idx, down)
+            if (down && Local.getInt(this, "btn_vibrate", 1) == 1) Bridge().vibrate()
+        }.apply { visibility = View.GONE }
+        root.addView(controller, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(300), Gravity.BOTTOM))
 
         // ---- opstartscherm ----
         overlay = buildOverlay(gameName, coverUrl, base, token)
         root.addView(overlay, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
 
         // ---- klein menuknopje rechtsboven ----
-        val menuBtn = TextView(this).apply {
+        menuBtn = TextView(this).apply {
             text = "⋮"
             textSize = 20f
             gravity = Gravity.CENTER
@@ -130,6 +155,8 @@ class PlayerActivity : AppCompatActivity() {
         root.addView(menuBtn, FrameLayout.LayoutParams(dp(40), dp(40), Gravity.TOP or Gravity.END).apply {
             setMargins(0, dp(10), dp(10), 0)
         })
+        pauseView = buildPause()
+        root.addView(pauseView, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
 
         setContentView(root)
 
@@ -220,14 +247,22 @@ class PlayerActivity : AppCompatActivity() {
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
-                val auto = Local.getInt(this@PlayerActivity, "autosave", 1) == 1
-                AlertDialog.Builder(this@PlayerActivity)
-                    .setMessage(if (auto) "Quit the game? Your progress is saved automatically." else "Quit the game?")
-                    .setPositiveButton("Quit") { _, _ -> quitGame() }
-                    .setNegativeButton("Keep playing", null)
-                    .show()
+                when {
+                    pauseView.visibility == View.VISIBLE -> hidePause()
+                    !overlayGone -> finish()
+                    else -> showPause()
+                }
             }
         })
+
+        // knikstand (Z Flip): onderste helft wordt een knoppenpaneel
+        try {
+            val t = WindowInfoTrackerCallbackAdapter(WindowInfoTracker.getOrCreate(this))
+            tracker = t
+            t.addWindowLayoutInfoListener(this, ContextCompat.getMainExecutor(this), layoutListener)
+        } catch (e: Exception) {
+            tracker = null
+        }
 
         startedAt = System.currentTimeMillis()
         web.loadUrl("$base/rom/$romId/ejs")
@@ -305,6 +340,7 @@ class PlayerActivity : AppCompatActivity() {
         overlayGone = true
         startTick()
         applyTouchPrefs()
+        if (Local.getInt(this, "rewind", 0) == 1) setRewind(true)
         overlay.animate().alpha(0f).setDuration(300).withEndAction { overlay.visibility = View.GONE }.start()
     }
 
@@ -317,35 +353,253 @@ class PlayerActivity : AppCompatActivity() {
             else -> "Auto"
         }
         val auto = Local.getInt(this, "autosave", 1) == 1
-        val items = arrayOf(
-            "Sound: " + if (soundOn) "on (tap to turn off)" else "off (tap to turn on)",
-            "Screen: $orientationName (tap to change)",
-            "💾  Save state",
-            "⏪  Load latest state",
-            "⏩  Fast forward: " + if (fastForward) "on (tap to turn off)" else "off (tap to turn on)",
-            "🎮  Touch buttons...",
-            "DS screen layout...",
-            "Auto-save when quitting: " + if (auto) "on" else "off",
-            "Quit game"
-        )
+        val flexOn = Local.getInt(this, "flex", 1) == 1
+        val rewind = Local.getInt(this, "rewind", 0) == 1
+        val labels = ArrayList<String>()
+        val acts = ArrayList<() -> Unit>()
+        fun add(l: String, a: () -> Unit) {
+            labels.add(l)
+            acts.add(a)
+        }
+        add("Sound: " + if (soundOn) "on (tap to turn off)" else "off (tap to turn on)") { toggleSound() }
+        add("Screen: $orientationName (tap to change)") { nextOrientation() }
+        add("💾  Save state") { clickEmulatorButton("save", "Saving state") }
+        add("⏪  Load latest state") { clickEmulatorButton("load", "Loading latest state") }
+        add("📸  Screenshot") { takeScreenshot() }
+        add("⏩  Fast forward: " + if (fastForward) "on (tap to turn off)" else "off (tap to turn on)") { toggleFastForward() }
+        add("↶  Rewind: " + if (rewind) "on (tap to turn off)" else "off (tap to turn on)") {
+            Local.setInt(this, "rewind", if (rewind) 0 else 1)
+            setRewind(!rewind)
+            Toast.makeText(this, if (rewind) "Rewind is off" else "Rewind is on. Use \"Go back 3 seconds\" in this menu.", Toast.LENGTH_LONG).show()
+        }
+        if (rewind) add("↶  Go back 3 seconds") { rewindNow() }
+        add("🎮  Touch buttons...") { showTouchSettings() }
+        add("Folded mode: " + if (flexOn) "on (controller on the bottom half)" else "off") {
+            Local.setInt(this, "flex", if (flexOn) 0 else 1)
+            applyFlex(if (!flexOn && foldTop > 0) foldTop else -1)
+            Toast.makeText(this, if (flexOn) "Folded mode is off" else "Folded mode is on", Toast.LENGTH_SHORT).show()
+        }
+        add("DS screen layout...") { showDsLayout() }
+        add("Auto-save when quitting: " + if (auto) "on" else "off") {
+            Local.setInt(this, "autosave", if (auto) 0 else 1)
+            Toast.makeText(this, if (auto) "Auto-save is off" else "Auto-save is on", Toast.LENGTH_SHORT).show()
+        }
+        add("Quit game") { quitGame() }
         AlertDialog.Builder(this)
-            .setItems(items) { _, which ->
-                when (which) {
-                    0 -> toggleSound()
-                    1 -> nextOrientation()
-                    2 -> clickEmulatorButton("save", "Saving state")
-                    3 -> clickEmulatorButton("load", "Loading latest state")
-                    4 -> toggleFastForward()
-                    5 -> showTouchSettings()
-                    6 -> showDsLayout()
-                    7 -> {
-                        Local.setInt(this, "autosave", if (auto) 0 else 1)
-                        Toast.makeText(this, if (auto) "Auto-save is off" else "Auto-save is on", Toast.LENGTH_SHORT).show()
-                    }
-                    8 -> quitGame()
-                }
-            }
+            .setItems(labels.toTypedArray()) { _, which -> acts[which]() }
             .show()
+    }
+
+    // ---------- pauzemenu ----------
+
+    private fun buildPause(): View {
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = roundBg(C.CARD, dp(22).toFloat())
+            setPadding(dp(20), dp(18), dp(20), dp(14))
+            layoutParams = FrameLayout.LayoutParams(dp(290), ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER)
+        }
+        card.addView(TextView(this).apply {
+            text = "Paused"
+            heading(20f)
+            setTextColor(C.ON_CARD)
+            gravity = Gravity.CENTER
+            setPadding(0, 0, 0, dp(6))
+        })
+        fun btn(label: String, primary: Boolean, action: () -> Unit) {
+            card.addView(TextView(this).apply {
+                text = label
+                textSize = 16f
+                setTypeface(C.BODY, Typeface.BOLD)
+                gravity = Gravity.CENTER
+                setTextColor(if (primary) C.PLAY_TEXT else C.ON_CARD)
+                background = roundBg(if (primary) C.PLAY_BG else C.CHIP, dp(24).toFloat())
+                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(48)).apply { topMargin = dp(8) }
+                setOnClickListener { action() }
+            })
+        }
+        btn("Resume", true) { hidePause() }
+        btn("💾  Save state", false) { clickEmulatorButton("save", "Saving state") }
+        btn("⏪  Load latest state", false) {
+            clickEmulatorButton("load", "Loading latest state")
+            hidePause()
+        }
+        btn("⚙  Settings...", false) { showMenu() }
+        btn("Quit game", false) { quitGame() }
+        return FrameLayout(this).apply {
+            setBackgroundColor(Color.argb(200, 0, 0, 0))
+            isClickable = true
+            visibility = View.GONE
+            addView(card)
+        }
+    }
+
+    private fun showPause() {
+        if (pauseView.visibility == View.VISIBLE) return
+        pauseJs(true)
+        pauseView.alpha = 0f
+        pauseView.visibility = View.VISIBLE
+        pauseView.animate().alpha(1f).setDuration(150).start()
+    }
+
+    private fun hidePause() {
+        pauseView.visibility = View.GONE
+        pauseJs(false)
+    }
+
+    private fun pauseJs(p: Boolean) {
+        val js = """
+            (function(p) {
+              try {
+                var e = window.EJS_emulator;
+                if (!e) return 'none';
+                var gm = e.gameManager;
+                if (p) {
+                  if (e.pause) e.pause(true); else if (gm && gm.toggleMainLoop) gm.toggleMainLoop(0);
+                } else {
+                  if (e.play) e.play(true); else if (gm && gm.toggleMainLoop) gm.toggleMainLoop(1);
+                }
+                return 'ok';
+              } catch (err) {}
+              return 'none';
+            })($p);
+        """.trimIndent()
+        web.evaluateJavascript(js, null)
+    }
+
+    // ---------- screenshot en terugspoelen ----------
+
+    private fun takeScreenshot() {
+        if (Build.VERSION.SDK_INT < 29) {
+            Toast.makeText(this, "Screenshots need Android 10 or newer", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val w = web.width
+        val h = web.height
+        if (w <= 0 || h <= 0) return
+        web.evaluateJavascript(
+            "(function(){var s=document.getElementById('rh-shot');if(!s){s=document.createElement('style');s.id='rh-shot';document.head.appendChild(s);}s.textContent='.ejs_virtualGamepad_parent{visibility:hidden !important;}';})();",
+            null
+        )
+        menuBtn.visibility = View.INVISIBLE
+        main.postDelayed({
+            val loc = IntArray(2)
+            web.getLocationInWindow(loc)
+            val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+            try {
+                PixelCopy.request(window, Rect(loc[0], loc[1], loc[0] + w, loc[1] + h), bmp, { result ->
+                    menuBtn.visibility = View.VISIBLE
+                    web.evaluateJavascript("(function(){var s=document.getElementById('rh-shot');if(s)s.textContent='';})();", null)
+                    if (result == PixelCopy.SUCCESS) saveScreenshot(bmp)
+                    else Toast.makeText(this, "Screenshot failed", Toast.LENGTH_SHORT).show()
+                }, main)
+            } catch (e: Exception) {
+                menuBtn.visibility = View.VISIBLE
+                Toast.makeText(this, "Screenshot failed", Toast.LENGTH_SHORT).show()
+            }
+        }, 150)
+    }
+
+    private fun saveScreenshot(bmp: Bitmap) {
+        Thread {
+            var ok = false
+            try {
+                val safe = gameTitle.replace(Regex("[^A-Za-z0-9]+"), "_").trim('_').take(40).ifBlank { "game" }
+                val values = ContentValues().apply {
+                    put(MediaStore.Images.Media.DISPLAY_NAME, "RetroHaven_${safe}_${System.currentTimeMillis()}.png")
+                    put(MediaStore.Images.Media.MIME_TYPE, "image/png")
+                    put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/RetroHaven")
+                    put(MediaStore.Images.Media.IS_PENDING, 1)
+                }
+                val uri = contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
+                if (uri != null) {
+                    contentResolver.openOutputStream(uri)?.use { out -> bmp.compress(Bitmap.CompressFormat.PNG, 100, out) }
+                    val done = ContentValues().apply { put(MediaStore.Images.Media.IS_PENDING, 0) }
+                    contentResolver.update(uri, done, null, null)
+                    ok = true
+                }
+            } catch (e: Exception) {
+                ok = false
+            }
+            main.post {
+                Toast.makeText(this, if (ok) "Screenshot saved in Pictures/RetroHaven" else "Couldn't save the screenshot", Toast.LENGTH_SHORT).show()
+            }
+        }.start()
+    }
+
+    /** Zet terugspoelen aan of uit in de speler (kost wat extra rekenwerk, daarom standaard uit). */
+    private fun setRewind(on: Boolean) {
+        val js = """
+            (function(on) {
+              try {
+                var e = window.EJS_emulator;
+                if (!e || !e.changeSettingOption) return 'none';
+                var v = on ? 'enabled' : 'disabled';
+                e.changeSettingOption('rewindEnabled', v);
+                return 'ok';
+              } catch (err) {}
+              return 'none';
+            })($on);
+        """.trimIndent()
+        web.evaluateJavascript(js, null)
+    }
+
+    private fun rewindNow() {
+        val js = """
+            (function() {
+              try {
+                var e = window.EJS_emulator;
+                var gm = e && e.gameManager;
+                if (gm && gm.toggleRewind) {
+                  gm.toggleRewind(1);
+                  setTimeout(function() { try { gm.toggleRewind(0); } catch (x) {} }, 3000);
+                  return 'ok';
+                }
+              } catch (err) {}
+              return 'none';
+            })();
+        """.trimIndent()
+        web.evaluateJavascript(js) { r ->
+            Toast.makeText(
+                this,
+                if (r?.contains("ok") == true) "Going back..." else "Rewind isn't available for this game",
+                Toast.LENGTH_SHORT
+            ).show()
+        }
+    }
+
+    // ---------- knikstand ----------
+
+    private fun sendInput(idx: Int, down: Boolean) {
+        val v = if (down) 1 else 0
+        web.evaluateJavascript("(function(i,v){try{EJS_emulator.gameManager.simulateInput(0,i,v);}catch(e){}})($idx,$v);", null)
+    }
+
+    private fun onLayoutInfo(info: WindowLayoutInfo) {
+        val fold = info.displayFeatures.filterIsInstance<FoldingFeature>().firstOrNull()
+        foldTop = if (fold != null && fold.state == FoldingFeature.State.HALF_OPENED &&
+            fold.orientation == FoldingFeature.Orientation.HORIZONTAL
+        ) fold.bounds.top else -1
+        applyFlex(if (Local.getInt(this, "flex", 1) == 1) foldTop else -1)
+    }
+
+    /** top > 0: spel in de bovenste helft, knoppenpaneel eronder. Anders: gewoon schermvullend. */
+    private fun applyFlex(top: Int) {
+        if (!::web.isInitialized || top == flexTop) return
+        flexTop = top
+        if (top > 0) {
+            val root = web.parent as ViewGroup
+            val total = if (root.height > 0) root.height else resources.displayMetrics.heightPixels
+            web.layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, top)
+            controller.layoutParams = FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, (total - top).coerceAtLeast(dp(200)), Gravity.BOTTOM
+            )
+            controller.visibility = View.VISIBLE
+        } else {
+            web.layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+            controller.visibility = View.GONE
+        }
+        applyTouchPrefs()
     }
 
     /** Sluit het spel af. Staat auto-save aan, dan wordt eerst een bewaarstand gemaakt. */
@@ -426,11 +680,12 @@ class PlayerActivity : AppCompatActivity() {
     private fun applyTouchPrefs() {
         val op = Local.getInt(this, "btn_opacity", 100) / 100f
         val vib = Local.getInt(this, "btn_vibrate", 1)
+        val flex = if (flexTop > 0) 1 else 0
         val js = """
-            (function(op, vib) {
+            (function(op, vib, flex) {
               var st = document.getElementById('rh-style');
               if (!st) { st = document.createElement('style'); st.id = 'rh-style'; document.head.appendChild(st); }
-              st.textContent = '.ejs_virtualGamepad_parent{opacity:' + op + ' !important;}';
+              st.textContent = '.ejs_virtualGamepad_parent{opacity:' + op + ' !important;' + (flex ? 'display:none !important;' : '') + '}';
               window.__rhVib = vib;
               if (!window.__rhVibHook) {
                 window.__rhVibHook = true;
@@ -442,7 +697,7 @@ class PlayerActivity : AppCompatActivity() {
                   if (p && t !== p) window.RHBridge.vibrate();
                 }, true);
               }
-            })($op, $vib);
+            })($op, $vib, $flex);
         """.trimIndent()
         web.evaluateJavascript(js, null)
     }
@@ -556,6 +811,7 @@ class PlayerActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        try { tracker?.removeWindowLayoutInfoListener(layoutListener) } catch (e: Exception) { }
         main.removeCallbacksAndMessages(null)
         if (::web.isInitialized) {
             web.stopLoading()

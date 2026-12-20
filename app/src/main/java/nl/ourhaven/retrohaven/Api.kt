@@ -27,6 +27,8 @@ data class GameInfo(
     val rating: String = "", val screenshots: List<String> = emptyList()
 )
 
+data class SaveItem(val kind: String, val id: Int, val name: String, val date: String, val sortKey: String, val thumb: String?)
+
 class ApiException(val code: Int, message: String) : Exception(message)
 
 /** Opslag van het adres van de server en de sleutel (token) van de gebruiker. */
@@ -160,6 +162,52 @@ object Api {
         val s = try { countOf(request(base, "/api/saves?rom_id=$romId", token)) } catch (e: ApiException) { 0 }
         val st = try { countOf(request(base, "/api/states?rom_id=$romId", token)) } catch (e: ApiException) { 0 }
         return SaveInfo(s, st)
+    }
+
+    private fun niceDate(raw: String): String {
+        if (raw.isBlank() || raw == "null") return ""
+        val fmt = java.time.format.DateTimeFormatter.ofPattern("d MMM yyyy, HH:mm")
+        return try {
+            java.time.OffsetDateTime.parse(raw).atZoneSameInstant(java.time.ZoneId.systemDefault()).format(fmt)
+        } catch (e: Exception) {
+            try {
+                java.time.LocalDateTime.parse(raw).atZone(java.time.ZoneOffset.UTC).withZoneSameInstant(java.time.ZoneId.systemDefault()).format(fmt)
+            } catch (e2: Exception) {
+                raw.take(16).replace('T', ' ')
+            }
+        }
+    }
+
+    /** Alle bewaarstanden (states) en saves van een game, nieuwste eerst. Veldnamen niet geverifieerd; wat ontbreekt blijft leeg. */
+    fun saveItems(base: String, token: String, romId: Int): List<SaveItem> {
+        val out = ArrayList<SaveItem>()
+        for ((kind, path) in listOf("state" to "/api/states?rom_id=$romId", "save" to "/api/saves?rom_id=$romId")) {
+            val text = try { request(base, path, token) } catch (e: ApiException) { continue }
+            val v = org.json.JSONTokener(text).nextValue()
+            val arr = when (v) {
+                is JSONArray -> v
+                is JSONObject -> v.optJSONArray("items")
+                else -> null
+            } ?: continue
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                val id = o.optInt("id", -1)
+                if (id < 0) continue
+                val name = listOf("file_name_no_ext", "file_name").map { o.optString(it, "") }
+                    .firstOrNull { it.isNotBlank() && it != "null" } ?: kind
+                val raw = o.optString("updated_at", "").ifBlank { o.optString("created_at", "") }
+                val shot = o.optJSONObject("screenshot")
+                val sp = shot?.let { s -> listOf("download_path", "file_path").map { s.optString(it, "") }.firstOrNull { it.isNotBlank() && it != "null" } }
+                val thumb = sp?.let { p -> if (p.startsWith("http")) p else if (p.startsWith("/")) base + p else "$base/$p" }
+                out.add(SaveItem(kind, id, name, niceDate(raw), raw, thumb))
+            }
+        }
+        return out.sortedByDescending { it.sortKey }
+    }
+
+    fun deleteSave(base: String, token: String, item: SaveItem) {
+        val (path, key) = if (item.kind == "state") "/api/states/delete" to "states" else "/api/saves/delete" to "saves"
+        request(base, path, token, "POST", JSONObject().put(key, JSONArray().put(item.id)).toString())
     }
 
     fun collections(base: String, token: String): List<GameCollection> {

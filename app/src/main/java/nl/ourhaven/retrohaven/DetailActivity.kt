@@ -18,6 +18,8 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.ScrollView
+import android.widget.Toast
+import androidx.appcompat.app.AlertDialog
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
 import java.util.concurrent.Executors
@@ -38,6 +40,9 @@ class DetailActivity : AppCompatActivity() {
     private lateinit var heart: TextView
     private lateinit var details: LinearLayout
     private lateinit var loading: ProgressBar
+    private lateinit var statusRow: LinearLayout
+    private val statusChips = ArrayList<TextView>()
+    private var accentColor = 0
 
     override fun onCreate(savedInstanceState: Bundle?) {
         Themes.apply(this)
@@ -165,6 +170,30 @@ class DetailActivity : AppCompatActivity() {
         col.addView(buttons)
         updateHeart()
 
+        // ---- status: Backlog / Playing / Finished (tik nog eens om te wissen) ----
+        statusRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(14) }
+        }
+        for ((i, label) in listOf("Backlog", "Playing", "Finished").withIndex()) {
+            val chip = TextView(this).apply {
+                text = label
+                textSize = 13f
+                gravity = Gravity.CENTER
+                setPadding(dp(14), dp(8), dp(14), dp(8))
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(8) }
+                setOnClickListener {
+                    val now = Local.statusOf(this@DetailActivity, game.id)
+                    Local.setStatus(this@DetailActivity, game, if (now == i + 1) 0 else i + 1)
+                    updateStatus()
+                }
+            }
+            statusChips.add(chip)
+            statusRow.addView(chip)
+        }
+        col.addView(statusRow)
+        updateStatus()
+
         // ---- info ----
         loading = ProgressBar(this).apply {
             isIndeterminate = true
@@ -194,7 +223,21 @@ class DetailActivity : AppCompatActivity() {
         if (::game.isInitialized && ::heart.isInitialized) updateHeart()
     }
 
+    private fun updateStatus() {
+        val cur = Local.statusOf(this, game.id)
+        val acc = if (accentColor != 0) accentColor else C.ORANGE
+        val lum = (0.299 * Color.red(acc) + 0.587 * Color.green(acc) + 0.114 * Color.blue(acc)) / 255.0
+        for ((i, chip) in statusChips.withIndex()) {
+            val on = cur == i + 1
+            chip.background = if (on) roundBg(acc, dp(18).toFloat()) else roundBg(C.CHIP, dp(18).toFloat()).apply { setStroke(dp(1), C.OUTLINE) }
+            chip.setTextColor(if (on) (if (lum > 0.6) Color.BLACK else Color.WHITE) else C.TEXT)
+            chip.setTypeface(C.BODY, if (on) Typeface.BOLD else Typeface.NORMAL)
+        }
+    }
+
     private fun applyAccent(acc: Int) {
+        accentColor = acc
+        updateStatus()
         val lum = (0.299 * Color.red(acc) + 0.587 * Color.green(acc) + 0.114 * Color.blue(acc)) / 255.0
         playBtn.background = roundBg(acc, dp(24).toFloat())
         playBtn.setTextColor(if (lum > 0.6) Color.BLACK else Color.WHITE)
@@ -274,10 +317,117 @@ class DetailActivity : AppCompatActivity() {
                 addRow("PLAY TIME", Local.playTimeOf(this, game.id).let { if (it > 0) Local.formatTime(it) else "" })
                 if (saves != null && saves.any) {
                     addRow("SAVED STATES", "${saves.saves} saves, ${saves.states} states")
+                    details.addView(TextView(this).apply {
+                        text = "Manage saved states"
+                        textSize = 14f
+                        setTypeface(C.BODY, Typeface.BOLD)
+                        setTextColor(C.TEXT)
+                        gravity = Gravity.CENTER
+                        background = roundBg(C.CHIP, dp(22).toFloat()).apply { setStroke(dp(1), C.OUTLINE) }
+                        layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(44)).apply { topMargin = dp(12) }
+                        setOnClickListener { showSaves() }
+                    })
                 }
                 if (details.childCount == 0) details.addView(note("No extra information found in RomM."))
             }
         }
+    }
+
+    // ---------- bewaarstanden beheren ----------
+
+    private fun showSaves() {
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(8), dp(20), dp(8))
+        }
+        val msg = TextView(this).apply {
+            text = "Loading..."
+            textSize = 14f
+            setTextColor(C.ON_CARD_MUTED)
+        }
+        box.addView(msg)
+        val dlg = AlertDialog.Builder(this)
+            .setTitle("Saved states")
+            .setView(ScrollView(this).apply { addView(box) })
+            .setNegativeButton("Close", null)
+            .show()
+        io.execute {
+            val items = try { Api.saveItems(base, token, game.id) } catch (e: Exception) { null }
+            main.post {
+                if (isFinishing || !dlg.isShowing) return@post
+                box.removeAllViews()
+                if (items == null || items.isEmpty()) {
+                    msg.text = if (items == null) "Couldn't load the saved states." else "No saved states."
+                    box.addView(msg)
+                    return@post
+                }
+                for (it in items) box.addView(saveRow(it, box))
+            }
+        }
+    }
+
+    private fun saveRow(item: SaveItem, box: LinearLayout): View {
+        val thumb = ImageView(this).apply {
+            scaleType = ImageView.ScaleType.CENTER_CROP
+            roundClip(dp(8).toFloat())
+            setBackgroundColor(C.CHIP)
+            layoutParams = LinearLayout.LayoutParams(dp(64), dp(48)).apply { marginEnd = dp(12) }
+        }
+        if (item.thumb != null) Img.load(thumb, item.thumb, base, token)
+        val texts = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            addView(TextView(this@DetailActivity).apply {
+                text = if (item.kind == "state") "State" else "Save"
+                textSize = 14f
+                setTypeface(C.BODY, Typeface.BOLD)
+                setTextColor(C.ON_CARD)
+            })
+            addView(TextView(this@DetailActivity).apply {
+                text = item.date.ifBlank { item.name }
+                textSize = 12f
+                setTextColor(C.ON_CARD_MUTED)
+            })
+        }
+        val del = TextView(this).apply {
+            text = "🗑"
+            textSize = 20f
+            gravity = Gravity.CENTER
+            layoutParams = LinearLayout.LayoutParams(dp(44), dp(44))
+        }
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(6), 0, dp(6))
+            addView(thumb)
+            addView(texts)
+            addView(del)
+        }
+        del.setOnClickListener {
+            AlertDialog.Builder(this)
+                .setMessage("Delete this ${if (item.kind == "state") "state" else "save"}${if (item.date.isNotBlank()) " from ${item.date}" else ""}? This can't be undone.")
+                .setPositiveButton("Delete") { _, _ ->
+                    io.execute {
+                        val ok = try { Api.deleteSave(base, token, item); true } catch (e: Exception) { false }
+                        main.post {
+                            if (ok) {
+                                box.removeView(row)
+                                if (box.childCount == 0) box.addView(TextView(this).apply {
+                                    text = "No saved states."
+                                    textSize = 14f
+                                    setTextColor(C.ON_CARD_MUTED)
+                                })
+                                Local.setHasSave(this, game.id, box.childCount > 0 && box.getChildAt(0) is LinearLayout)
+                            } else {
+                                Toast.makeText(this, "Couldn't delete it", Toast.LENGTH_SHORT).show()
+                            }
+                        }
+                    }
+                }
+                .setNegativeButton("Cancel", null)
+                .show()
+        }
+        return row
     }
 
     private fun note(text: String) = TextView(this).apply {

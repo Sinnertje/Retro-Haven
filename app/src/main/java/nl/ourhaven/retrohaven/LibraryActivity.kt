@@ -1,6 +1,7 @@
 package nl.ourhaven.retrohaven
 
 import android.content.Intent
+import android.widget.HorizontalScrollView
 import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.Typeface
@@ -82,10 +83,10 @@ class LibraryActivity : AppCompatActivity() {
     private val sortNames = arrayOf("Name A–Z", "Name Z–A", "Newest release", "Oldest release", "Recently added")
     private val sortKeys = arrayOf("name", "name", "first_release_date", "first_release_date", "created_at")
     private val sortDirs = arrayOf("asc", "desc", "desc", "asc", "desc")
-    private val filterNames = arrayOf("All games", "Favorites only", "With saved state")
+    private val filterNames = arrayOf("All games", "Favorites only", "With saved state", "Playing", "Backlog", "Finished")
     private val viewNames = arrayOf("Grid (3)", "Grid (2)", "List")
     private val sortShort = arrayOf("A–Z", "Z–A", "Newest", "Oldest", "Added")
-    private val filterShort = arrayOf("All", "Favorites", "Saved")
+    private val filterShort = arrayOf("All", "Favorites", "Saved", "Playing", "Backlog", "Finished")
     private val viewShort = arrayOf("Grid 3", "Grid 2", "List")
     private var sortIdx = 0
     private var filterIdx = 0
@@ -94,6 +95,9 @@ class LibraryActivity : AppCompatActivity() {
     private val newGames = mutableListOf<Game>()
     private var newLoadedAt = 0L
     private var newLoading = false
+    private val suggestions = mutableListOf<Game>()
+    private var suggestLoading = false
+    private var suggestAt = 0L
 
     private var mode = Mode.SYSTEMS
     private val platforms = mutableListOf<Platform>()
@@ -275,7 +279,7 @@ class LibraryActivity : AppCompatActivity() {
             setPadding(dp(12), dp(6), dp(12), dp(6))
             visibility = View.GONE
         }
-        for ((i, n) in listOf("Continue", "New", "Most played").withIndex()) {
+        for ((i, n) in listOf("Continue", "New", "Most played", "For you").withIndex()) {
             val chip = TextView(this).apply {
                 text = n
                 textSize = 13f
@@ -395,7 +399,10 @@ class LibraryActivity : AppCompatActivity() {
         headerBox = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             addView(heroCard)
-            addView(railRow)
+            addView(HorizontalScrollView(this@LibraryActivity).apply {
+                isHorizontalScrollBarEnabled = false
+                addView(railRow)
+            })
             addView(railHint)
             addView(recentList)
         }
@@ -614,7 +621,7 @@ class LibraryActivity : AppCompatActivity() {
 
     private fun showSettings() {
         AlertDialog.Builder(this)
-            .setItems(arrayOf("🎨  Theme: ${Themes.currentName(this)}", "🙈  Hidden systems (${hiddenIds.size})", "🖼  Game view: ${viewNames[viewMode]}", "⬇  Check for updates (build ${Updater.installedBuild(this)})", "Log out")) { _, which ->
+            .setItems(arrayOf("🎨  Theme: ${Themes.currentName(this)}", "🙈  Hidden systems (${hiddenIds.size})", "🖼  Game view: ${viewNames[viewMode]}", "📊  My stats", "⬇  Check for updates (build ${Updater.installedBuild(this)})", "Log out")) { _, which ->
                 when (which) {
                     0 -> showThemes()
                     1 -> showHiddenSystems()
@@ -628,8 +635,9 @@ class LibraryActivity : AppCompatActivity() {
                         }
                         Toast.makeText(this, "Game view: ${viewNames[viewMode]}", Toast.LENGTH_SHORT).show()
                     }
-                    3 -> Updater.check(this)
-                    4 -> AlertDialog.Builder(this)
+                    3 -> startActivity(Intent(this, StatsActivity::class.java))
+                    4 -> Updater.check(this)
+                    5 -> AlertDialog.Builder(this)
                         .setMessage("Log out and remove the RomM pairing from this phone?")
                         .setPositiveButton("Log out") { _, _ ->
                             Store.clear(this)
@@ -744,6 +752,7 @@ class LibraryActivity : AppCompatActivity() {
         val src: List<Game> = when (railTab) {
             0 -> Local.recent(this)
             1 -> newGames
+            3 -> suggestions
             else -> Local.playTimes(this).map { it.first }.take(12)
         }
         recent.addAll(src.filter { !hiddenIds.contains(it.platformId) })
@@ -760,12 +769,14 @@ class LibraryActivity : AppCompatActivity() {
             !sys || recent.isNotEmpty() -> null
             railTab == 0 -> "Games you play show up here."
             railTab == 1 -> if (newLoading) "Loading..." else "Nothing new found."
+            railTab == 3 -> if (suggestLoading) "Looking for games you might like..." else "Play a few games first, then suggestions show up here."
             else -> "Play a game for a while and it shows up here."
         }
         refreshHero()
         railHint.text = hint ?: ""
         railHint.visibility = if (hint != null) View.VISIBLE else View.GONE
         if (sys && railTab == 1) ensureNew()
+        if (sys && railTab == 3) ensureSuggestions()
     }
 
     /** Menu na lang drukken op een game in de rij Continue / New / Most played. */
@@ -823,6 +834,39 @@ class LibraryActivity : AppCompatActivity() {
             heroId = g.id
             Img.load(heroCover, g.coverUrl, base, token)
             Img.load(heroBg, g.coverUrl, base, token)
+        }
+    }
+
+    /** "For you": willekeurige games die je nog niet speelde, uit de systemen waar je het meest op speelt. */
+    private fun ensureSuggestions() {
+        if (suggestLoading) return
+        if (suggestions.isNotEmpty() && System.currentTimeMillis() - suggestAt < 10 * 60 * 1000) return
+        val played = Local.playTimes(this)
+        val pids = (played.filter { it.first.platformId >= 0 }.groupBy { it.first.platformId }
+            .mapValues { e -> e.value.sumOf { it.second } }.entries.sortedByDescending { it.value }.map { it.key } +
+            (Local.recent(this) + Local.favorites(this)).map { it.platformId }.filter { it >= 0 })
+            .distinct().filter { !hiddenIds.contains(it) }.take(2)
+        if (pids.isEmpty()) return
+        val playedIds = played.map { it.first.id }.toSet()
+        suggestLoading = true
+        io.execute {
+            val out = ArrayList<Game>()
+            try {
+                for (pid in pids) {
+                    val total = Api.games(base, token, pid, null, 0, 1, "").total
+                    val off = if (total > 12) (0..(total - 12)).random() else 0
+                    out.addAll(Api.games(base, token, pid, null, off, 12, "").items)
+                }
+            } catch (e: Exception) {
+                // dan blijft de lijst leeg
+            }
+            main.post {
+                suggestions.clear()
+                suggestions.addAll(out.filter { !playedIds.contains(it.id) }.shuffled().take(14))
+                suggestAt = System.currentTimeMillis()
+                suggestLoading = false
+                if (mode == Mode.SYSTEMS) refreshRecent()
+            }
         }
     }
 
@@ -899,6 +943,8 @@ class LibraryActivity : AppCompatActivity() {
     private fun localList(): List<Game> {
         val pool: List<Game> = if (filterIdx == 1) {
             Local.favorites(this)
+        } else if (filterIdx >= 3) {
+            Local.statusGames(this, filterIdx - 2)
         } else {
             val m = LinkedHashMap<Int, Game>()
             for (g in Local.playTimes(this).map { it.first } + Local.recent(this) + Local.favorites(this)) m.putIfAbsent(g.id, g)
@@ -1167,6 +1213,7 @@ class LibraryActivity : AppCompatActivity() {
             showStatus(
                 if (games.isNotEmpty()) null
                 else if (filterIdx == 1) "☆  No favorites in this system yet."
+                else if (filterIdx >= 3) "Nothing marked as ${filterShort[filterIdx].lowercase()} in this system yet. Set a status on a game page."
                 else "💾  No games with a saved state here yet. Games you play with this app show up here."
             )
             return
