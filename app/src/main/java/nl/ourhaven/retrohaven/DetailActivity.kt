@@ -151,7 +151,10 @@ class DetailActivity : AppCompatActivity() {
             setPadding(0, dp(18), 0, dp(14))
         }
         playBtn = TextView(this).apply {
-            text = T.play()
+            // klein tandwiel achter de tekst: lang indrukken toont de instellingen van RomM (engine, BIOS)
+            text = android.text.SpannableString(T.play() + "  ⚙").apply {
+                setSpan(android.text.style.RelativeSizeSpan(0.75f), length - 1, length, android.text.Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
+            }
             textSize = 16f
             setTypeface(C.BODY, Typeface.BOLD)
             setTextColor(C.PLAY_TEXT)
@@ -160,6 +163,11 @@ class DetailActivity : AppCompatActivity() {
             setPadding(dp(20), 0, dp(20), 0)
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(48)).apply { marginEnd = dp(10) }
             setOnClickListener { start(false) }
+            setOnLongClickListener {
+                Toast.makeText(this@DetailActivity, "Game settings: choose the engine, then press Play", Toast.LENGTH_SHORT).show()
+                start(true)
+                true
+            }
         }
         loadBtn = TextView(this).apply {
             text = T.load()
