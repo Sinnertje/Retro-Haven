@@ -280,7 +280,7 @@ class PlayerActivity : AppCompatActivity() {
                     intArrayOf(Color.parseColor("#06100A"), Color.parseColor("#143020"), Color.parseColor("#06100A"))
                 )
             } else {
-                setBackgroundColor(Color.BLACK)
+                setBackgroundColor(Color.TRANSPARENT)
             }
             isClickable = true
             setPadding(dp(24), dp(24), dp(24), dp(24))
@@ -320,7 +320,51 @@ class PlayerActivity : AppCompatActivity() {
             setTextColor(C.MUTED)
             setPadding(0, dp(8), 0, 0)
         })
-        return col
+        val tips = listOf(
+            "Tip: press back during a game to pause.",
+            "Tip: auto-save keeps your progress when you quit.",
+            "Tip: ⋮ at the top has a screenshot button.",
+            "Tip: half-fold your Z Flip for a controller on the bottom half.",
+            "Tip: turn on Rewind in the ⋮ menu to undo a mistake.",
+            "Tip: long press a game in Continue to remove it.",
+            "Tip: set a game to Finished on its page to track your progress."
+        ).shuffled()
+        val tipView = TextView(this).apply {
+            textSize = 13f
+            setTextColor(C.MUTED)
+            gravity = Gravity.CENTER
+            setPadding(dp(16), dp(28), dp(16), 0)
+            text = tips[0]
+        }
+        col.addView(tipView)
+        var tipIdx = 0
+        val cycle = object : Runnable {
+            override fun run() {
+                if (overlayGone || isFinishing) return
+                tipIdx = (tipIdx + 1) % tips.size
+                tipView.animate().alpha(0f).setDuration(250).withEndAction {
+                    tipView.text = tips[tipIdx]
+                    tipView.animate().alpha(1f).setDuration(250).start()
+                }.start()
+                main.postDelayed(this, 3500)
+            }
+        }
+        main.postDelayed(cycle, 3500)
+
+        // grote, vage cover als sfeer op de achtergrond
+        return FrameLayout(this).apply {
+            setBackgroundColor(Color.BLACK)
+            isClickable = true
+            if (!C.FANTASY) {
+                addView(ImageView(this@PlayerActivity).apply {
+                    scaleType = ImageView.ScaleType.CENTER_CROP
+                    alpha = 0.4f
+                    if (Build.VERSION.SDK_INT >= 31) setRenderEffect(android.graphics.RenderEffect.createBlurEffect(50f, 50f, android.graphics.Shader.TileMode.CLAMP))
+                    Img.load(this, cover, base, token)
+                }, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+            }
+            addView(col, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        }
     }
 
     /** Kijkt elke seconde of het spel draait (er staat dan een beeld op de pagina); daarna verdwijnt het opstartscherm. */
@@ -417,7 +461,8 @@ class PlayerActivity : AppCompatActivity() {
     private fun buildPause(): View {
         val card = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = roundBg(C.CARD, dp(22).toFloat())
+            background = roundBg(Color.argb(215, Color.red(C.CARD), Color.green(C.CARD), Color.blue(C.CARD)), dp(22).toFloat())
+                .apply { setStroke(dp(1), Color.argb(70, 255, 255, 255)) }
             setPadding(dp(20), dp(18), dp(20), dp(14))
             layoutParams = FrameLayout.LayoutParams(dp(290), ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER)
         }
@@ -449,7 +494,7 @@ class PlayerActivity : AppCompatActivity() {
         btn("⚙  Settings...", false) { showMenu() }
         btn("Quit game", false) { quitGame() }
         return FrameLayout(this).apply {
-            setBackgroundColor(Color.argb(200, 0, 0, 0))
+            setBackgroundColor(Color.argb(if (Build.VERSION.SDK_INT >= 31) 90 else 200, 0, 0, 0))
             isClickable = true
             visibility = View.GONE
             addView(card)
@@ -459,6 +504,9 @@ class PlayerActivity : AppCompatActivity() {
     private fun showPause() {
         if (pauseView.visibility == View.VISIBLE) return
         pauseJs(true)
+        if (Build.VERSION.SDK_INT >= 31) {
+            web.setRenderEffect(android.graphics.RenderEffect.createBlurEffect(24f, 24f, android.graphics.Shader.TileMode.CLAMP))
+        }
         pauseView.alpha = 0f
         pauseView.visibility = View.VISIBLE
         pauseView.animate().alpha(1f).setDuration(150).start()
@@ -466,6 +514,7 @@ class PlayerActivity : AppCompatActivity() {
 
     private fun hidePause() {
         pauseView.visibility = View.GONE
+        if (Build.VERSION.SDK_INT >= 31) web.setRenderEffect(null)
         pauseJs(false)
     }
 

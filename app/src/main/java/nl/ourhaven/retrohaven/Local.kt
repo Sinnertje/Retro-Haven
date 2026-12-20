@@ -109,6 +109,53 @@ object Local {
                 .put("ms", total).put("y", years)
         )
         p(c).edit().putString("playtime", o.toString()).apply()
+        markDay(c)
+    }
+
+    // ---------- dagen waarop je speelde (voor "op rij"-prestaties) ----------
+
+    private fun markDay(c: Context) {
+        val today = java.time.LocalDate.now().toString()
+        val set = HashSet<String>(p(c).getStringSet("days", emptySet()) ?: emptySet())
+        if (set.add(today)) p(c).edit().putStringSet("days", set).apply()
+    }
+
+    /** Aantal dagen op rij dat je speelde, tot en met vandaag (of gisteren, als je vandaag nog niet speelde). */
+    fun currentStreak(c: Context): Int {
+        val set = p(c).getStringSet("days", emptySet()) ?: emptySet()
+        var d = java.time.LocalDate.now()
+        if (!set.contains(d.toString())) d = d.minusDays(1)
+        var n = 0
+        while (set.contains(d.toString())) {
+            n++
+            d = d.minusDays(1)
+        }
+        return n
+    }
+
+    fun bestStreak(c: Context): Int {
+        val days = (p(c).getStringSet("days", emptySet()) ?: emptySet()).mapNotNull {
+            try { java.time.LocalDate.parse(it) } catch (e: Exception) { null }
+        }.sorted()
+        var best = 0
+        var run = 0
+        var prev: java.time.LocalDate? = null
+        for (d in days) {
+            run = if (prev != null && prev.plusDays(1) == d) run + 1 else 1
+            if (run > best) best = run
+            prev = d
+        }
+        return best
+    }
+
+    // ---------- behaalde prestaties ----------
+
+    fun unlocked(c: Context): Set<String> = p(c).getStringSet("ach", emptySet()) ?: emptySet()
+
+    fun unlock(c: Context, id: String) {
+        val set = HashSet<String>(unlocked(c))
+        set.add(id)
+        p(c).edit().putStringSet("ach", set).apply()
     }
 
     /** Alle games met speeltijd, meest gespeeld eerst. */

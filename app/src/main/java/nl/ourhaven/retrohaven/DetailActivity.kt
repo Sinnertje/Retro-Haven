@@ -43,6 +43,8 @@ class DetailActivity : AppCompatActivity() {
     private lateinit var statusRow: LinearLayout
     private val statusChips = ArrayList<TextView>()
     private var accentColor = 0
+    private lateinit var bannerBox: FrameLayout
+    private lateinit var banner: ImageView
 
     override fun onCreate(savedInstanceState: Bundle?) {
         Themes.apply(this)
@@ -75,6 +77,22 @@ class DetailActivity : AppCompatActivity() {
             setPadding(dp(16), dp(8), dp(16), dp(28))
         }
 
+        // brede screenshot bovenaan, schuift trager mee dan de rest (parallax) en vervaagt naar de achtergrond
+        bannerBox = FrameLayout(this).apply { visibility = View.GONE }
+        banner = ImageView(this).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
+        bannerBox.addView(banner, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        bannerBox.addView(View(this).apply {
+            background = android.graphics.drawable.GradientDrawable(
+                android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
+                intArrayOf(
+                    Color.argb(60, Color.red(C.BG), Color.green(C.BG), Color.blue(C.BG)),
+                    Color.argb(150, Color.red(C.BG), Color.green(C.BG), Color.blue(C.BG)),
+                    C.BG
+                )
+            )
+        }, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        root.addView(bannerBox, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(250)))
+
         col.addView(TextView(this).apply {
             text = "‹"
             textSize = 34f
@@ -82,6 +100,8 @@ class DetailActivity : AppCompatActivity() {
             setPadding(dp(4), 0, dp(16), dp(4))
             setOnClickListener { finish() }
         })
+
+        col.addView(View(this), LinearLayout.LayoutParams(1, dp(70)))
 
         // ---- hoes + titel ----
         val head = LinearLayout(this).apply {
@@ -204,7 +224,13 @@ class DetailActivity : AppCompatActivity() {
         col.addView(loading)
         col.addView(details)
 
-        root.addView(ScrollView(this).apply { addView(col) },
+        root.addView(ScrollView(this).apply {
+            addView(col)
+            setOnScrollChangeListener { _, _, y, _, _ ->
+                bannerBox.translationY = -y * 0.5f
+                bannerBox.alpha = (1f - y / dp(220).toFloat()).coerceIn(0f, 1f)
+            }
+        },
             FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         setContentView(root)
 
@@ -280,6 +306,10 @@ class DetailActivity : AppCompatActivity() {
                     ratingLine.visibility = View.VISIBLE
                 }
                 if (info.screenshots.isNotEmpty()) {
+                    Img.load(banner, info.screenshots.first(), base, token)
+                    bannerBox.alpha = 0f
+                    bannerBox.visibility = View.VISIBLE
+                    bannerBox.animate().alpha(1f).setDuration(400).start()
                     val strip = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
                     for (u in info.screenshots) {
                         strip.addView(ImageView(this).apply {

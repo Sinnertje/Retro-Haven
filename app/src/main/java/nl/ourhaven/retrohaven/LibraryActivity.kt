@@ -33,6 +33,7 @@ import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.recyclerview.widget.GridLayoutManager
+import androidx.recyclerview.widget.LinearSnapHelper
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import java.util.concurrent.Executors
@@ -56,11 +57,10 @@ class LibraryActivity : AppCompatActivity() {
     private lateinit var topBar: LinearLayout
     private lateinit var headerBox: LinearLayout
     private lateinit var heroCard: FrameLayout
-    private lateinit var heroBg: ImageView
-    private lateinit var heroCover: ImageView
-    private lateinit var heroTitle: TextView
-    private lateinit var heroSub: TextView
-    private var heroId = -1
+    private lateinit var heroList: RecyclerView
+    private val heroItems = mutableListOf<Game>()
+    private val heroAdapter = HeroAdapter()
+    private var heroSig = ""
     private var heroGame: Game? = null
     private var headerCompact = false
     private var lastTab: Mode? = null
@@ -307,94 +307,32 @@ class LibraryActivity : AppCompatActivity() {
             visibility = View.GONE
         }
 
-        // ---- grote "Continue"-kaart en de rij daaronder: samen de kop van het systemenscherm ----
-        heroBg = ImageView(this).apply {
-            scaleType = ImageView.ScaleType.CENTER_CROP
-            alpha = if (C.LIGHT) 0.35f else 0.55f
-            if (Build.VERSION.SDK_INT >= 31) setRenderEffect(RenderEffect.createBlurEffect(40f, 40f, Shader.TileMode.CLAMP))
-        }
-        val heroScrim = View(this).apply {
-            background = GradientDrawable(
-                GradientDrawable.Orientation.LEFT_RIGHT,
-                intArrayOf(
-                    Color.argb(235, Color.red(C.BG), Color.green(C.BG), Color.blue(C.BG)),
-                    Color.argb(90, Color.red(C.BG), Color.green(C.BG), Color.blue(C.BG))
-                )
-            )
-        }
-        heroCover = ImageView(this).apply {
-            scaleType = ImageView.ScaleType.CENTER_CROP
-            roundClip(dp(12).toFloat())
-            coverEffects()
-            layoutParams = LinearLayout.LayoutParams(dp(96), dp(130)).apply { marginEnd = dp(14) }
-        }
-        heroTitle = TextView(this).apply {
-            heading(19f)
-            setTextColor(C.TEXT)
-            maxLines = 2
-            ellipsize = TextUtils.TruncateAt.END
-            setPadding(0, dp(4), 0, 0)
-        }
-        heroSub = TextView(this).apply {
-            textSize = 13f
-            setTextColor(C.MUTED)
-            setPadding(0, dp(4), 0, dp(10))
-        }
-        val heroLabel = TextView(this).apply {
-            text = T.continueLabel()
-            textSize = 12f
-            setTypeface(C.BODY, Typeface.BOLD)
-            setTextColor(C.ORANGE)
-            letterSpacing = 0.06f
-        }
-        val heroPlay = TextView(this).apply {
-            text = T.play()
-            textSize = 15f
-            setTypeface(C.BODY, Typeface.BOLD)
-            setTextColor(C.PLAY_TEXT)
-            gravity = Gravity.CENTER
-            background = roundBg(C.PLAY_BG, dp(22).toFloat())
-            setPadding(dp(22), 0, dp(22), 0)
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(42))
-            setOnClickListener {
-                val g = heroGame ?: return@setOnClickListener
-                startActivity(
-                    Intent(this@LibraryActivity, PlayerActivity::class.java)
-                        .putExtra("romId", g.id)
-                        .putExtra("name", g.name)
-                        .putExtra("cover", g.coverUrl)
-                        .putExtra("pid", g.platformId)
-                )
-            }
-        }
-        val heroText = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER_VERTICAL
-            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-            addView(heroLabel)
-            addView(heroTitle)
-            addView(heroSub)
-            addView(heroPlay)
-        }
-        val heroRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(14), dp(14), dp(14), dp(14))
-            addView(heroCover)
-            addView(heroText)
+        // ---- Continue-carrousel (veeg zijwaarts door je laatste games) en de rij daaronder: samen de kop van het systemenscherm ----
+        heroList = RecyclerView(this).apply {
+            layoutManager = LinearLayoutManager(this@LibraryActivity, LinearLayoutManager.HORIZONTAL, false)
+            adapter = heroAdapter
+            clipToPadding = false
+            overScrollMode = View.OVER_SCROLL_NEVER
+            LinearSnapHelper().attachToRecyclerView(this)
+            addOnScrollListener(object : RecyclerView.OnScrollListener() {
+                override fun onScrolled(rv: RecyclerView, dx: Int, dy: Int) {
+                    scaleHeroCards()
+                }
+            })
+            addOnChildAttachStateChangeListener(object : RecyclerView.OnChildAttachStateChangeListener {
+                override fun onChildViewAttachedToWindow(view: View) {
+                    scaleHeroCards()
+                }
+
+                override fun onChildViewDetachedFromWindow(view: View) {}
+            })
         }
         heroCard = FrameLayout(this).apply {
-            roundClip(dp(20).toFloat())
-            background = roundBg(C.CARD, dp(20).toFloat())
             visibility = View.GONE
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                setMargins(dp(4), dp(4), dp(4), dp(10))
+                setMargins(0, dp(4), 0, dp(10))
             }
-            addView(heroBg, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-            addView(heroScrim, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-            addView(heroRow, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-            pressScale(0.97f)
-            setOnClickListener { heroGame?.let { play(it, heroCover) } }
+            addView(heroList, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         }
         headerBox = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -529,6 +467,7 @@ class LibraryActivity : AppCompatActivity() {
         refreshFavs()
         refreshRecent()
         refreshSaves()
+        Achievements.check(this)
         if (mode == Mode.FAVORITES) showFavorites() else gameAdapter.notifyDataSetChanged()
     }
 
@@ -818,22 +757,149 @@ class LibraryActivity : AppCompatActivity() {
     }
 
     private fun refreshHero() {
-        val g = Local.recent(this).firstOrNull { !hiddenIds.contains(it.platformId) }
-        heroGame = g
-        if (g == null) {
+        val items = Local.recent(this).filter { !hiddenIds.contains(it.platformId) }.take(6)
+        heroGame = items.firstOrNull()
+        if (items.isEmpty()) {
             heroCard.visibility = View.GONE
+            heroItems.clear()
+            heroSig = ""
             return
         }
         heroCard.visibility = View.VISIBLE
-        heroTitle.text = g.name
-        val plat = platforms.firstOrNull { it.id == g.platformId }?.name
-        val t = Local.playTimeOf(this, g.id)
-        heroSub.text = listOfNotNull(plat, if (t > 0) Local.formatTime(t) + " played" else null).joinToString("  ·  ")
-        heroSub.visibility = if (heroSub.text.isBlank()) View.GONE else View.VISIBLE
-        if (heroId != g.id) {
-            heroId = g.id
-            Img.load(heroCover, g.coverUrl, base, token)
-            Img.load(heroBg, g.coverUrl, base, token)
+        val sig = items.joinToString(",") { "${it.id}:${Local.playTimeOf(this, it.id) / 60000}:${platforms.size}" }
+        if (sig == heroSig) return
+        heroSig = sig
+        heroItems.clear()
+        heroItems.addAll(items)
+        heroAdapter.notifyDataSetChanged()
+        heroList.scrollToPosition(0)
+        heroList.post { scaleHeroCards() }
+    }
+
+    private fun heroItemWidth(): Int =
+        minOf(resources.displayMetrics.widthPixels - dp(76), dp(420))
+
+    /** Kaart in het midden groot en helder, de andere kleiner en vager. */
+    private fun scaleHeroCards() {
+        if (!::heroList.isInitialized) return
+        val mid = heroList.width / 2f
+        if (heroList.width == 0) return
+        for (i in 0 until heroList.childCount) {
+            val v = heroList.getChildAt(i)
+            val dist = Math.abs((v.left + v.right) / 2f - mid) / (heroList.width / 2f)
+            val t = dist.coerceIn(0f, 1f)
+            v.scaleX = 1f - 0.1f * t
+            v.scaleY = 1f - 0.1f * t
+            v.alpha = 1f - 0.45f * t
+        }
+    }
+
+    private inner class HeroHolder(
+        view: View, val bg: ImageView, val cover: ImageView, val title: TextView, val sub: TextView, val play: TextView
+    ) : RecyclerView.ViewHolder(view)
+
+    private inner class HeroAdapter : RecyclerView.Adapter<HeroHolder>() {
+        override fun getItemCount() = heroItems.size
+
+        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): HeroHolder {
+            val bgv = ImageView(this@LibraryActivity).apply {
+                scaleType = ImageView.ScaleType.CENTER_CROP
+                alpha = if (C.LIGHT) 0.35f else 0.55f
+                if (Build.VERSION.SDK_INT >= 31) setRenderEffect(RenderEffect.createBlurEffect(40f, 40f, Shader.TileMode.CLAMP))
+            }
+            val scrim = View(this@LibraryActivity).apply {
+                background = GradientDrawable(
+                    GradientDrawable.Orientation.LEFT_RIGHT,
+                    intArrayOf(
+                        Color.argb(235, Color.red(C.BG), Color.green(C.BG), Color.blue(C.BG)),
+                        Color.argb(90, Color.red(C.BG), Color.green(C.BG), Color.blue(C.BG))
+                    )
+                )
+            }
+            val cover = ImageView(this@LibraryActivity).apply {
+                scaleType = ImageView.ScaleType.CENTER_CROP
+                roundClip(dp(12).toFloat())
+                coverEffects()
+                layoutParams = LinearLayout.LayoutParams(dp(96), dp(130)).apply { marginEnd = dp(14) }
+            }
+            val title = TextView(this@LibraryActivity).apply {
+                heading(19f)
+                setTextColor(C.TEXT)
+                maxLines = 2
+                ellipsize = TextUtils.TruncateAt.END
+                setPadding(0, dp(4), 0, 0)
+            }
+            val sub = TextView(this@LibraryActivity).apply {
+                textSize = 13f
+                setTextColor(C.MUTED)
+                setPadding(0, dp(4), 0, dp(10))
+            }
+            val label = TextView(this@LibraryActivity).apply {
+                text = T.continueLabel()
+                textSize = 12f
+                setTypeface(C.BODY, Typeface.BOLD)
+                setTextColor(C.ORANGE)
+                letterSpacing = 0.06f
+            }
+            val play = TextView(this@LibraryActivity).apply {
+                text = T.play()
+                textSize = 15f
+                setTypeface(C.BODY, Typeface.BOLD)
+                setTextColor(C.PLAY_TEXT)
+                gravity = Gravity.CENTER
+                background = roundBg(C.PLAY_BG, dp(22).toFloat())
+                setPadding(dp(22), 0, dp(22), 0)
+                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(42))
+            }
+            val text = LinearLayout(this@LibraryActivity).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER_VERTICAL
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                addView(label)
+                addView(title)
+                addView(sub)
+                addView(play)
+            }
+            val row = LinearLayout(this@LibraryActivity).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(14), dp(14), dp(14), dp(14))
+                addView(cover)
+                addView(text)
+            }
+            val card = FrameLayout(this@LibraryActivity).apply {
+                roundClip(dp(20).toFloat())
+                background = roundBg(C.CARD, dp(20).toFloat())
+                layoutParams = RecyclerView.LayoutParams(heroItemWidth(), ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                    setMargins(dp(6), dp(4), dp(6), dp(4))
+                }
+                addView(bgv, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+                addView(scrim, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+                addView(row, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+                pressScale(0.97f)
+            }
+            return HeroHolder(card, bgv, cover, title, sub, play)
+        }
+
+        override fun onBindViewHolder(h: HeroHolder, pos: Int) {
+            val g = heroItems[pos]
+            h.title.text = g.name
+            val plat = platforms.firstOrNull { it.id == g.platformId }?.name
+            val t = Local.playTimeOf(this@LibraryActivity, g.id)
+            h.sub.text = listOfNotNull(plat, if (t > 0) Local.formatTime(t) + " played" else null).joinToString("  ·  ")
+            h.sub.visibility = if (h.sub.text.isBlank()) View.GONE else View.VISIBLE
+            Img.load(h.cover, g.coverUrl, base, token)
+            Img.load(h.bg, g.coverUrl, base, token)
+            h.itemView.setOnClickListener { play(g, h.cover) }
+            h.play.setOnClickListener {
+                startActivity(
+                    Intent(this@LibraryActivity, PlayerActivity::class.java)
+                        .putExtra("romId", g.id)
+                        .putExtra("name", g.name)
+                        .putExtra("cover", g.coverUrl)
+                        .putExtra("pid", g.platformId)
+                )
+            }
         }
     }
 
@@ -1011,16 +1077,48 @@ class LibraryActivity : AppCompatActivity() {
         logo.layoutParams = lp
     }
 
+    /** Aantal kolommen op basis van de breedte van het scherm (rechtop, liggend en uitgeklapt). */
+    private fun colsFor(targetDp: Int, min: Int, max: Int): Int {
+        val wDp = resources.displayMetrics.widthPixels / resources.displayMetrics.density
+        return (wDp / targetDp).toInt().coerceIn(min, max)
+    }
+
+    private fun systemsLayout(): GridLayoutManager {
+        val cols = colsFor(170, 2, 6)
+        return GridLayoutManager(this, cols).apply {
+            spanSizeLookup = object : GridLayoutManager.SpanSizeLookup() {
+                override fun getSpanSize(position: Int) = if (position == 0) cols else 1
+            }
+        }
+    }
+
     private fun setGamesView() {
         recycler.setPadding(dp(8), dp(4), dp(28), dp(96))
-        val wide = resources.displayMetrics.widthPixels > dp(700)
         val cols = when (viewMode) {
-            0 -> if (wide) 5 else 3
-            1 -> if (wide) 3 else 2
-            else -> if (wide) 2 else 1
+            0 -> colsFor(118, 3, 8)
+            1 -> colsFor(170, 2, 5)
+            else -> colsFor(340, 1, 3)
         }
         recycler.layoutManager = GridLayoutManager(this, cols)
         recycler.adapter = gameAdapter
+    }
+
+    /** Bij draaien of uitklappen: kolommen opnieuw uitrekenen. */
+    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+        super.onConfigurationChanged(newConfig)
+        if (!::recycler.isInitialized) return
+        when (mode) {
+            Mode.SYSTEMS -> recycler.layoutManager = systemsLayout()
+            Mode.COLLECTIONS -> recycler.layoutManager = GridLayoutManager(this, colsFor(170, 2, 6))
+            else -> setGamesView()
+        }
+        val a = recycler.adapter
+        recycler.adapter = null
+        recycler.adapter = a
+        heroSig = ""
+        heroList.adapter = null
+        heroList.adapter = heroAdapter
+        refreshHero()
     }
 
     private fun header(titleText: String, back: Boolean) {
@@ -1045,11 +1143,7 @@ class LibraryActivity : AppCompatActivity() {
         header("Retro Haven", false)
         highlightTab(Mode.SYSTEMS)
         recycler.setPadding(dp(8), dp(4), dp(8), dp(96))
-        recycler.layoutManager = GridLayoutManager(this, 2).apply {
-            spanSizeLookup = object : GridLayoutManager.SpanSizeLookup() {
-                override fun getSpanSize(position: Int) = if (position == 0) 2 else 1
-            }
-        }
+        recycler.layoutManager = systemsLayout()
         recycler.adapter = platformAdapter
         refreshRecent()
         showStatus(if (platforms.isEmpty()) "Loading systems..." else statusForSystems(), platforms.isEmpty())
@@ -1138,7 +1232,7 @@ class LibraryActivity : AppCompatActivity() {
         highlightTab(Mode.COLLECTIONS)
         refreshRecent()
         recycler.setPadding(dp(8), dp(4), dp(8), dp(96))
-        recycler.layoutManager = GridLayoutManager(this, 2)
+        recycler.layoutManager = GridLayoutManager(this, colsFor(170, 2, 6))
         recycler.adapter = collectionAdapter
         if (collectionsLoaded) {
             collectionAdapter.notifyDataSetChanged()

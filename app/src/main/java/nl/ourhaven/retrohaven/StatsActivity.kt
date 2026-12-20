@@ -65,6 +65,8 @@ class StatsActivity : AppCompatActivity() {
         col.addView(tileRow(tile("Playing", playing.toString()), tile("Backlog", backlog.toString())))
         col.addView(tileRow(tile("Favorites", Local.favorites(this).size.toString()), tile("With saved state", Local.saveIds(this).size.toString())))
 
+        col.addView(tileRow(tile("Days in a row", Local.currentStreak(this).toString()), tile("Best streak", Local.bestStreak(this).toString())))
+
         if (played.isEmpty()) {
             col.addView(TextView(this).apply {
                 text = "Play a game for a while and your stats show up here. Play time is counted on this phone from the moment the game runs."
@@ -108,6 +110,41 @@ class StatsActivity : AppCompatActivity() {
                     }
                 }
             }
+        }
+
+        // prestaties
+        Achievements.check(this)
+        val got = Local.unlocked(this)
+        col.addView(section("Achievements  ${Achievements.all.count { got.contains(it.id) }}/${Achievements.all.size}"))
+        for (a in Achievements.all) {
+            val on = got.contains(a.id)
+            col.addView(LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                alpha = if (on) 1f else 0.4f
+                background = roundBg(C.CARD, dp(14).toFloat())
+                setPadding(dp(14), dp(10), dp(14), dp(10))
+                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { setMargins(dp(4), dp(3), dp(4), dp(3)) }
+                addView(TextView(this@StatsActivity).apply {
+                    text = if (on) a.icon else "🔒"
+                    textSize = 24f
+                    setPadding(0, 0, dp(12), 0)
+                })
+                addView(LinearLayout(this@StatsActivity).apply {
+                    orientation = LinearLayout.VERTICAL
+                    addView(TextView(this@StatsActivity).apply {
+                        text = a.title
+                        textSize = 15f
+                        setTypeface(C.BODY, Typeface.BOLD)
+                        setTextColor(C.ON_CARD)
+                    })
+                    addView(TextView(this@StatsActivity).apply {
+                        text = a.text
+                        textSize = 12f
+                        setTextColor(C.ON_CARD_MUTED)
+                    })
+                })
+            })
         }
 
         setContentView(FrameLayout(this).apply {
