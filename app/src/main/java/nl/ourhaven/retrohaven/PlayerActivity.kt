@@ -453,6 +453,7 @@ class PlayerActivity : AppCompatActivity() {
         }
         if (rewind) add("↶  Go back 3 seconds") { rewindNow() }
         add("✋  Edit touch buttons") { startEditButtons() }
+        add("📖  Manual") { openManual() }
         add("🎮  Touch buttons...") { showTouchSettings() }
         add("Folded mode: " + if (flexOn) "on (controller on the bottom half)" else "off") {
             Local.setInt(this, "flex", if (flexOn) 0 else 1)
@@ -719,6 +720,24 @@ class PlayerActivity : AppCompatActivity() {
         } else {
             finish()
         }
+    }
+
+    /** Zoekt de handleiding van deze game en opent hem in de lezer; het spel staat dan op pauze (de speler staat stil op de achtergrond). */
+    private fun openManual() {
+        val base = Store.base(this)
+        val token = Store.token(this) ?: return
+        Toast.makeText(this, "Looking for the manual...", Toast.LENGTH_SHORT).show()
+        Thread {
+            val url = try { Api.gameInfo(base, token, romId).manual } catch (e: Exception) { null }
+            main.post {
+                if (isFinishing) return@post
+                if (url.isNullOrBlank()) {
+                    Toast.makeText(this, if (url == null) "Couldn't reach the server" else "There is no manual for this game", Toast.LENGTH_LONG).show()
+                } else {
+                    Manual.open(this, romId, url, game?.name ?: gameTitle)
+                }
+            }
+        }.start()
     }
 
     private fun toggleFastForward() {

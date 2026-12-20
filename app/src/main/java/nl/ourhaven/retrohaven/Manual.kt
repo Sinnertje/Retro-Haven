@@ -1,6 +1,7 @@
 package nl.ourhaven.retrohaven
 
 import android.content.ActivityNotFoundException
+import android.content.Context
 import android.content.Intent
 import android.os.Handler
 import android.os.Looper
@@ -12,43 +13,53 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.util.concurrent.Executors
 
-/** Haalt de pdf-handleiding van een game op (met de sleutel) en opent hem in een pdf-app. */
+/** Handleidingen (pdf) van RomM: ophalen met de sleutel, bewaren in de cache en openen in de eigen lezer. */
 object Manual {
     private val io = Executors.newSingleThreadExecutor()
     private val main = Handler(Looper.getMainLooper())
 
-    fun open(a: AppCompatActivity, romId: Int, url: String, title: String, base: String, token: String?) {
-        val dir = File(a.cacheDir, "manuals")
+    /** Opent de handleiding in de lezer van de app. */
+    fun open(c: Context, romId: Int, url: String, title: String) {
+        c.startActivity(
+            Intent(c, ManualActivity::class.java)
+                .putExtra("romId", romId).putExtra("url", url).putExtra("name", title)
+        )
+    }
+
+    /** Geeft het bestand (uit de cache of net gedownload) terug op de hoofddraad, of een foutmelding. */
+    fun get(c: Context, romId: Int, url: String, base: String, token: String?, done: (File?, String?) -> Unit) {
+        val dir = File(c.cacheDir, "manuals")
         dir.mkdirs()
         val f = File(dir, "manual_$romId.pdf")
         if (f.exists() && f.length() > 1000) {
-            show(a, f)
+            f.setLastModified(System.currentTimeMillis())
+            done(f, null)
             return
         }
-        Toast.makeText(a, "Downloading manual…", Toast.LENGTH_SHORT).show()
         io.execute {
             try {
                 // oude handleidingen opruimen, zodat de cache klein blijft
                 val old = dir.listFiles()?.sortedBy { it.lastModified() } ?: emptyList()
                 if (old.size > 12) old.take(old.size - 12).forEach { it.delete() }
-                val c = URL(url).openConnection() as HttpURLConnection
-                c.connectTimeout = 15000
-                c.readTimeout = 40000
-                c.setRequestProperty("User-Agent", "RetroHaven")
-                if (token != null && url.startsWith(base)) c.setRequestProperty("Authorization", "Bearer $token")
-                if (c.responseCode != 200) throw Exception("Server answered ${c.responseCode}")
+                val conn = URL(url).openConnection() as HttpURLConnection
+                conn.connectTimeout = 15000
+                conn.readTimeout = 40000
+                conn.setRequestProperty("User-Agent", "RetroHaven")
+                if (token != null && url.startsWith(base)) conn.setRequestProperty("Authorization", "Bearer $token")
+                if (conn.responseCode != 200) throw Exception("Server answered ${conn.responseCode}")
                 val tmp = File(dir, "manual_$romId.tmp")
-                c.inputStream.use { inp -> tmp.outputStream().use { out -> inp.copyTo(out) } }
+                conn.inputStream.use { inp -> tmp.outputStream().use { out -> inp.copyTo(out) } }
                 if (tmp.length() < 1000) throw Exception("The file looks empty")
                 tmp.renameTo(f)
-                main.post { if (!a.isFinishing) show(a, f) }
+                main.post { done(f, null) }
             } catch (e: Exception) {
-                main.post { if (!a.isFinishing) Toast.makeText(a, "Couldn't get the manual: ${e.message}", Toast.LENGTH_LONG).show() }
+                main.post { done(null, e.message ?: "unknown error") }
             }
         }
     }
 
-    private fun show(a: AppCompatActivity, f: File) {
+    /** Opent de pdf in een andere app op de telefoon. */
+    fun showExternal(a: AppCompatActivity, f: File) {
         try {
             val uri = FileProvider.getUriForFile(a, "${a.packageName}.files", f)
             val i = Intent(Intent.ACTION_VIEW)

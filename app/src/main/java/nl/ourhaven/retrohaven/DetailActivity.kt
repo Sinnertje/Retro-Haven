@@ -203,7 +203,7 @@ class DetailActivity : AppCompatActivity() {
             background = roundBg(C.CHIP, dp(24).toFloat()).apply { setStroke(dp(1), C.OUTLINE) }
             visibility = View.GONE
             layoutParams = LinearLayout.LayoutParams(dp(48), dp(48)).apply { marginStart = dp(10) }
-            setOnClickListener { Manual.open(this@DetailActivity, game.id, manualUrl, game.name, base, token) }
+            setOnClickListener { Manual.open(this@DetailActivity, game.id, manualUrl, game.name) }
         }
         buttons.addView(heart)
         buttons.addView(manualBtn)

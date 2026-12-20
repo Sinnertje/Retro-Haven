@@ -29,6 +29,11 @@
             android:configChanges="orientation|screenSize|keyboardHidden" />
 
         <activity
+            android:name=".ManualActivity"
+            android:exported="false"
+            android:configChanges="orientation|screenSize|keyboardHidden" />
+
+        <activity
             android:name=".StatsActivity"
             android:exported="false"
             android:configChanges="orientation|screenSize|keyboardHidden" />
