@@ -295,6 +295,45 @@ object Img {
         }
     }
 
+    /** Geeft het plaatje aan de terugroepfunctie (meteen als het in het geheugen staat, anders na het ophalen). */
+    fun bitmap(url: String?, base: String, token: String?, done: (Bitmap?) -> Unit) {
+        if (url == null) { done(null); return }
+        cache.get(url)?.let { done(it); return }
+        pool.execute {
+            val bmp = fetch(url, base, token, 1200)
+            main.post {
+                if (bmp != null) cache.put(url, bmp)
+                done(bmp)
+            }
+        }
+    }
+
+    /** Kiest een levendige hoofdkleur uit een hoesje (donkere, grijze en witte pixels tellen niet mee). */
+    fun accentOf(b: Bitmap, fallback: Int): Int {
+        val s = Bitmap.createScaledBitmap(b, 24, 32, true)
+        val hsv = FloatArray(3)
+        var r = 0.0
+        var g = 0.0
+        var bl = 0.0
+        var sum = 0.0
+        for (y in 0 until s.height) for (x in 0 until s.width) {
+            val px = s.getPixel(x, y)
+            android.graphics.Color.colorToHSV(px, hsv)
+            if (hsv[1] < 0.3f || hsv[2] < 0.3f) continue
+            val w = (hsv[1] * hsv[2]).toDouble()
+            r += android.graphics.Color.red(px) * w
+            g += android.graphics.Color.green(px) * w
+            bl += android.graphics.Color.blue(px) * w
+            sum += w
+        }
+        if (sum < 0.5) return fallback
+        val avg = android.graphics.Color.rgb((r / sum).toInt(), (g / sum).toInt(), (bl / sum).toInt())
+        android.graphics.Color.colorToHSV(avg, hsv)
+        hsv[1] = hsv[1].coerceIn(0.45f, 0.9f)
+        hsv[2] = hsv[2].coerceIn(0.75f, 1f)
+        return android.graphics.Color.HSVToColor(hsv)
+    }
+
     fun load(view: ImageView, url: String?, base: String, token: String?) {
         view.tag = url
         view.setImageDrawable(null)

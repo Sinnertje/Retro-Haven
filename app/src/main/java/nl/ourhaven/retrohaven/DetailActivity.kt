@@ -32,6 +32,8 @@ class DetailActivity : AppCompatActivity() {
 
     private lateinit var metaLine: TextView
     private lateinit var ratingLine: TextView
+    private lateinit var playBtn: TextView
+    private lateinit var titleView: TextView
     private lateinit var loadBtn: TextView
     private lateinit var heart: TextView
     private lateinit var details: LinearLayout
@@ -94,11 +96,12 @@ class DetailActivity : AppCompatActivity() {
             orientation = LinearLayout.VERTICAL
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         }
-        titleCol.addView(TextView(this).apply {
+        titleView = TextView(this).apply {
             text = game.name
             heading(26f)
             setTextColor(C.TEXT)
-        })
+        }
+        titleCol.addView(titleView)
         metaLine = TextView(this).apply {
             textSize = 14f
             setTextColor(C.MUTED)
@@ -122,7 +125,7 @@ class DetailActivity : AppCompatActivity() {
             gravity = Gravity.CENTER_VERTICAL
             setPadding(0, dp(18), 0, dp(14))
         }
-        val play = TextView(this).apply {
+        playBtn = TextView(this).apply {
             text = T.play()
             textSize = 16f
             setTypeface(C.BODY, Typeface.BOLD)
@@ -156,7 +159,7 @@ class DetailActivity : AppCompatActivity() {
                 updateHeart()
             }
         }
-        buttons.addView(play)
+        buttons.addView(playBtn)
         buttons.addView(loadBtn)
         buttons.addView(heart)
         col.addView(buttons)
@@ -176,12 +179,28 @@ class DetailActivity : AppCompatActivity() {
             FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         setContentView(root)
 
+        // kleur uit het hoesje voor knoppen en titel (niet in de retro-thema's, die houden hun eigen kleuren)
+        if (!C.PIXEL && !C.GB && !C.FANTASY) {
+            Img.bitmap(game.coverUrl, base, token) { b ->
+                if (b != null && !isFinishing) applyAccent(Img.accentOf(b, C.ORANGE))
+            }
+        }
+
         load()
     }
 
     override fun onResume() {
         super.onResume()
         if (::game.isInitialized && ::heart.isInitialized) updateHeart()
+    }
+
+    private fun applyAccent(acc: Int) {
+        val lum = (0.299 * Color.red(acc) + 0.587 * Color.green(acc) + 0.114 * Color.blue(acc)) / 255.0
+        playBtn.background = roundBg(acc, dp(24).toFloat())
+        playBtn.setTextColor(if (lum > 0.6) Color.BLACK else Color.WHITE)
+        loadBtn.background = roundBg(C.CHIP, dp(24).toFloat()).apply { setStroke(dp(2), acc) }
+        heart.background = roundBg(C.CHIP, dp(24).toFloat()).apply { setStroke(dp(2), acc) }
+        titleView.setTextColor(if (C.LIGHT) blend(acc, C.TEXT, 0.5f) else blend(acc, C.TEXT, 0.35f))
     }
 
     private fun updateHeart() {
