@@ -24,7 +24,7 @@ data class SaveInfo(val saves: Int, val states: Int) {
 data class GameInfo(
     val platform: String, val year: String, val date: String, val genres: String, val size: String, val summary: String,
     val players: String, val ageRating: String, val developers: String, val publishers: String, val companies: String,
-    val rating: String = "", val screenshots: List<String> = emptyList()
+    val rating: String = "", val screenshots: List<String> = emptyList(), val manual: String = ""
 )
 
 data class SaveItem(val kind: String, val id: Int, val name: String, val date: String, val sortKey: String, val thumb: String?)
@@ -297,7 +297,8 @@ object Api {
             if (players.isBlank()) "" else "$players players",
             pick("age_ratings").take(4).joinToString(", "),
             pick("developers").joinToString(", "), pick("publishers").joinToString(", "),
-            pick("companies").joinToString(", "), ratingText, shots.take(10)
+            pick("companies").joinToString(", "), ratingText, shots.take(10),
+            pathToUrl(base, s(o, "path_manual")) ?: ""
         )
     }
 

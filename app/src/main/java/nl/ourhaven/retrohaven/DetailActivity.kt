@@ -35,6 +35,8 @@ class DetailActivity : AppCompatActivity() {
     private lateinit var metaLine: TextView
     private lateinit var ratingLine: TextView
     private lateinit var playBtn: TextView
+    private lateinit var manualBtn: TextView
+    private var manualUrl = ""
     private lateinit var titleView: TextView
     private lateinit var loadBtn: TextView
     private lateinit var heart: TextView
@@ -194,7 +196,17 @@ class DetailActivity : AppCompatActivity() {
         }
         buttons.addView(playBtn)
         buttons.addView(loadBtn)
+        manualBtn = TextView(this).apply {
+            text = "📖"
+            textSize = 20f
+            gravity = Gravity.CENTER
+            background = roundBg(C.CHIP, dp(24).toFloat()).apply { setStroke(dp(1), C.OUTLINE) }
+            visibility = View.GONE
+            layoutParams = LinearLayout.LayoutParams(dp(48), dp(48)).apply { marginStart = dp(10) }
+            setOnClickListener { Manual.open(this@DetailActivity, game.id, manualUrl, game.name, base, token) }
+        }
         buttons.addView(heart)
+        buttons.addView(manualBtn)
         col.addView(buttons)
         updateHeart()
 
@@ -307,6 +319,10 @@ class DetailActivity : AppCompatActivity() {
                 if (info == null) {
                     details.addView(note("No extra information found in RomM."))
                     return@post
+                }
+                if (info.manual.isNotBlank()) {
+                    manualUrl = info.manual
+                    manualBtn.visibility = View.VISIBLE
                 }
                 metaLine.text = listOf(info.platform, info.date.ifBlank { info.year }).filter { it.isNotBlank() }.joinToString("  ·  ")
                 if (info.rating.isNotBlank()) {
