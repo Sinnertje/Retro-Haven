@@ -1001,7 +1001,7 @@ class PlayerActivity : AppCompatActivity() {
                 web.evaluateJavascript(js) { r ->
                     val ok = r?.contains("ok") == true
                     Toast.makeText(
-                        this,
+                        this@PlayerActivity,
                         if (ok) "Screen layout changed" else "That didn't work. Try the player's own settings menu.",
                         Toast.LENGTH_SHORT
                     ).show()
