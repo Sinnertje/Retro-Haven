@@ -176,10 +176,12 @@ class PlayerActivity : AppCompatActivity() {
             setPadding(dp(16), dp(6), dp(8), dp(6))
             visibility = View.GONE
             addView(TextView(this@PlayerActivity).apply {
-                text = "Drag the buttons"
+                text = "Drag a button"
                 textSize = 13f
                 setTextColor(Color.WHITE)
             })
+            addView(pill("−") { web.evaluateJavascript("window.__rhLayout&&window.__rhLayout.size(-0.1);", null) })
+            addView(pill("+") { web.evaluateJavascript("window.__rhLayout&&window.__rhLayout.size(0.1);", null) })
             addView(pill("Reset") { web.evaluateJavascript("window.__rhLayout&&window.__rhLayout.reset();", null) })
             addView(pill("Done") { finishEditButtons() })
         }
@@ -788,7 +790,7 @@ class PlayerActivity : AppCompatActivity() {
           if (window.__rhLayout) { window.__rhLayout.pid = pid; return 'ok'; }
           var SEL = '.ejs_virtualGamepad_parent .ejs_virtualGamepad_button, .ejs_virtualGamepad_parent .ejs_dpad_main, .ejs_virtualGamepad_parent [class*=ejs_dpad]';
           var L = { pid: pid, editing: false };
-          var map = {}, cur = null, id0 = '', sx = 0, sy = 0, bx = 0, by = 0;
+          var map = {}, cur = null, id0 = '', sx = 0, sy = 0, bx = 0, by = 0, sel = null, selId = '';
           function key() { return 'rh_layout:' + L.pid + ':' + (window.innerWidth > window.innerHeight ? 'l' : 'p'); }
           function items() {
             var out = [], all = document.querySelectorAll(SEL);
@@ -801,7 +803,7 @@ class PlayerActivity : AppCompatActivity() {
           }
           function idOf(e, i) { return i + ':' + (((e.textContent || '').trim().slice(0, 8)) || String(e.className || '').slice(0, 24)); }
           function load() { try { return JSON.parse(localStorage.getItem(key()) || '{}'); } catch (x) { return {}; } }
-          function put(e, o) { e.style.translate = o ? (o[0] + 'px ' + o[1] + 'px') : ''; }
+          function put(e, o) { e.style.translate = o ? (o[0] + 'px ' + o[1] + 'px') : ''; e.style.scale = (o && o[2]) ? String(o[2]) : ''; }
           L.apply = function() {
             var m = load(), its = items();
             for (var i = 0; i < its.length; i++) put(its[i], m[idOf(its[i], i)]);
@@ -815,30 +817,39 @@ class PlayerActivity : AppCompatActivity() {
             e.preventDefault(); e.stopPropagation();
             var t = pt(e);
             cur = its[hit]; id0 = idOf(cur, hit);
-            var o = map[id0] || [0, 0];
+            var o = map[id0] || [0, 0, 1];
             bx = o[0]; by = o[1]; sx = t.clientX; sy = t.clientY;
-            cur.style.outline = '2px solid #ffffff';
+            for (var k = 0; k < its.length; k++) its[k].style.outline = '1.5px dashed rgba(255,255,255,0.7)';
+            cur.style.outline = '2.5px solid #ffffff';
+            sel = cur; selId = id0;
           }
           function move(e) {
             if (!L.editing || !cur) return;
             e.preventDefault(); e.stopPropagation();
             var t = pt(e);
-            var o = [Math.round(bx + t.clientX - sx), Math.round(by + t.clientY - sy)];
+            var o = [Math.round(bx + t.clientX - sx), Math.round(by + t.clientY - sy), (map[id0] && map[id0][2]) || 1];
             map[id0] = o; put(cur, o);
           }
           function up(e) {
             if (!L.editing || !cur) return;
             e.preventDefault(); e.stopPropagation();
-            cur.style.outline = '1.5px dashed rgba(255,255,255,0.7)';
             cur = null;
           }
+          L.size = function(d) {
+            if (!sel) return 0;
+            var o = map[selId] || [0, 0, 1];
+            var s = Math.max(0.5, Math.min(2.2, (o[2] || 1) + d));
+            map[selId] = [o[0], o[1], Math.round(s * 100) / 100];
+            put(sel, map[selId]);
+            return s;
+          };
           var opt = { capture: true, passive: false };
           document.addEventListener('touchstart', down, opt);
           document.addEventListener('touchmove', move, opt);
           document.addEventListener('touchend', up, opt);
           document.addEventListener('touchcancel', up, opt);
           L.edit = function() {
-            map = load(); L.editing = true;
+            map = load(); L.editing = true; sel = null;
             var its = items();
             for (var i = 0; i < its.length; i++) its[i].style.outline = '1.5px dashed rgba(255,255,255,0.7)';
             return its.length;
