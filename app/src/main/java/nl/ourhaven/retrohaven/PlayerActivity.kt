@@ -71,6 +71,8 @@ class PlayerActivity : AppCompatActivity() {
     private lateinit var menuBtn: TextView
     private lateinit var controller: ControllerView
     private lateinit var pauseView: View
+    private lateinit var editBar: View
+    private var editingButtons = false
     private var gameTitle = ""
     private var foldTop = -1
     private var flexTop = -1
@@ -156,6 +158,34 @@ class PlayerActivity : AppCompatActivity() {
             setMargins(0, dp(6), 0, 0)
         })
         menuBtn.alpha = 0.7f
+        fun pill(label: String, action: () -> Unit) = TextView(this).apply {
+            text = label
+            textSize = 13f
+            setTypeface(C.BODY, Typeface.BOLD)
+            setTextColor(Color.BLACK)
+            gravity = Gravity.CENTER
+            background = roundBg(Color.WHITE, dp(16).toFloat())
+            setPadding(dp(14), dp(6), dp(14), dp(6))
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(6) }
+            setOnClickListener { action() }
+        }
+        editBar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = roundBg(Color.argb(235, 20, 20, 28), dp(22).toFloat()).apply { setStroke(dp(1), C.ORANGE) }
+            setPadding(dp(16), dp(6), dp(8), dp(6))
+            visibility = View.GONE
+            addView(TextView(this@PlayerActivity).apply {
+                text = "Drag the buttons"
+                textSize = 13f
+                setTextColor(Color.WHITE)
+            })
+            addView(pill("Reset") { web.evaluateJavascript("window.__rhLayout&&window.__rhLayout.reset();", null) })
+            addView(pill("Done") { finishEditButtons() })
+        }
+        root.addView(editBar, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply {
+            topMargin = dp(8)
+        })
         pauseView = buildPause()
         root.addView(pauseView, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
 
@@ -249,6 +279,7 @@ class PlayerActivity : AppCompatActivity() {
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
                 when {
+                    editingButtons -> finishEditButtons()
                     pauseView.visibility == View.VISIBLE -> hidePause()
                     !overlayGone -> finish()
                     else -> showPause()
@@ -419,6 +450,7 @@ class PlayerActivity : AppCompatActivity() {
             Toast.makeText(this, if (rewind) "Rewind is off" else "Rewind is on. Use \"Go back 3 seconds\" in this menu.", Toast.LENGTH_LONG).show()
         }
         if (rewind) add("↶  Go back 3 seconds") { rewindNow() }
+        add("✋  Edit touch buttons") { startEditButtons() }
         add("🎮  Touch buttons...") { showTouchSettings() }
         add("Folded mode: " + if (flexOn) "on (controller on the bottom half)" else "off") {
             Local.setInt(this, "flex", if (flexOn) 0 else 1)
@@ -748,6 +780,119 @@ class PlayerActivity : AppCompatActivity() {
     }
 
     /** Zet de doorzichtigheid van de aanraakknoppen en de trilfunctie in de speler. */
+    // ---------- eigen knopindeling ----------
+
+    /** Script dat de aanraakknoppen van de speler versleepbaar maakt en de plekken per systeem en stand onthoudt. */
+    private fun layoutScript(): String = """
+        (function(pid) {
+          if (window.__rhLayout) { window.__rhLayout.pid = pid; return 'ok'; }
+          var SEL = '.ejs_virtualGamepad_parent .ejs_virtualGamepad_button, .ejs_virtualGamepad_parent .ejs_dpad_main, .ejs_virtualGamepad_parent [class*=ejs_dpad]';
+          var L = { pid: pid, editing: false };
+          var map = {}, cur = null, id0 = '', sx = 0, sy = 0, bx = 0, by = 0;
+          function key() { return 'rh_layout:' + L.pid + ':' + (window.innerWidth > window.innerHeight ? 'l' : 'p'); }
+          function items() {
+            var out = [], all = document.querySelectorAll(SEL);
+            for (var i = 0; i < all.length; i++) {
+              var skip = false;
+              for (var j = 0; j < out.length; j++) { if (out[j].contains(all[i])) { skip = true; break; } }
+              if (!skip) out.push(all[i]);
+            }
+            return out;
+          }
+          function idOf(e, i) { return i + ':' + (((e.textContent || '').trim().slice(0, 8)) || String(e.className || '').slice(0, 24)); }
+          function load() { try { return JSON.parse(localStorage.getItem(key()) || '{}'); } catch (x) { return {}; } }
+          function put(e, o) { e.style.translate = o ? (o[0] + 'px ' + o[1] + 'px') : ''; }
+          L.apply = function() {
+            var m = load(), its = items();
+            for (var i = 0; i < its.length; i++) put(its[i], m[idOf(its[i], i)]);
+          };
+          function pt(e) { return (e.changedTouches && e.changedTouches[0]) || e; }
+          function down(e) {
+            if (!L.editing) return;
+            var its = items(), hit = -1;
+            for (var i = 0; i < its.length; i++) { if (its[i].contains(e.target)) { hit = i; break; } }
+            if (hit < 0) return;
+            e.preventDefault(); e.stopPropagation();
+            var t = pt(e);
+            cur = its[hit]; id0 = idOf(cur, hit);
+            var o = map[id0] || [0, 0];
+            bx = o[0]; by = o[1]; sx = t.clientX; sy = t.clientY;
+            cur.style.outline = '2px solid #ffffff';
+          }
+          function move(e) {
+            if (!L.editing || !cur) return;
+            e.preventDefault(); e.stopPropagation();
+            var t = pt(e);
+            var o = [Math.round(bx + t.clientX - sx), Math.round(by + t.clientY - sy)];
+            map[id0] = o; put(cur, o);
+          }
+          function up(e) {
+            if (!L.editing || !cur) return;
+            e.preventDefault(); e.stopPropagation();
+            cur.style.outline = '1.5px dashed rgba(255,255,255,0.7)';
+            cur = null;
+          }
+          var opt = { capture: true, passive: false };
+          document.addEventListener('touchstart', down, opt);
+          document.addEventListener('touchmove', move, opt);
+          document.addEventListener('touchend', up, opt);
+          document.addEventListener('touchcancel', up, opt);
+          L.edit = function() {
+            map = load(); L.editing = true;
+            var its = items();
+            for (var i = 0; i < its.length; i++) its[i].style.outline = '1.5px dashed rgba(255,255,255,0.7)';
+            return its.length;
+          };
+          L.done = function() {
+            L.editing = false; cur = null;
+            try { localStorage.setItem(key(), JSON.stringify(map)); } catch (x) {}
+            var its = items();
+            for (var i = 0; i < its.length; i++) its[i].style.outline = '';
+          };
+          L.reset = function() {
+            map = {};
+            try { localStorage.removeItem(key()); } catch (x) {}
+            var its = items();
+            for (var i = 0; i < its.length; i++) put(its[i], null);
+          };
+          window.addEventListener('resize', function() { setTimeout(L.apply, 400); });
+          window.__rhLayout = L;
+          return 'ok';
+        })(${game.platformId});
+    """.trimIndent()
+
+    private fun applyLayout() {
+        web.evaluateJavascript(layoutScript() + "\nwindow.__rhLayout && window.__rhLayout.apply();", null)
+    }
+
+    private fun startEditButtons() {
+        if (flexTop > 0) {
+            Toast.makeText(this, "Not available in folded mode", Toast.LENGTH_SHORT).show()
+            return
+        }
+        web.evaluateJavascript(layoutScript() + "\nwindow.__rhLayout.edit();") { r ->
+            val n = r?.trim('"')?.toIntOrNull() ?: 0
+            if (n <= 0) {
+                Toast.makeText(this, "No touch buttons found on this screen", Toast.LENGTH_SHORT).show()
+                return@evaluateJavascript
+            }
+            editingButtons = true
+            pauseJs(true)
+            menuBtn.visibility = View.INVISIBLE
+            editBar.visibility = View.VISIBLE
+        }
+    }
+
+    private fun finishEditButtons() {
+        if (!editingButtons) return
+        editingButtons = false
+        web.evaluateJavascript("window.__rhLayout&&window.__rhLayout.done();", null)
+        pauseJs(false)
+        editBar.visibility = View.GONE
+        menuBtn.visibility = View.VISIBLE
+        Toast.makeText(this, "Button layout saved for this system", Toast.LENGTH_SHORT).show()
+    }
+
     private fun applyTouchPrefs() {
         val op = Local.getInt(this, "btn_opacity", 100) / 100f
         val vib = Local.getInt(this, "btn_vibrate", 1)
@@ -771,6 +916,7 @@ class PlayerActivity : AppCompatActivity() {
             })($op, $vib, $flex);
         """.trimIndent()
         web.evaluateJavascript(js, null)
+        applyLayout()
     }
 
     private fun startTick() {
