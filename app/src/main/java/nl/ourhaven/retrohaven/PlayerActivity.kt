@@ -152,9 +152,10 @@ class PlayerActivity : AppCompatActivity() {
             alpha = 0.7f
             setOnClickListener { showMenu() }
         }
-        root.addView(menuBtn, FrameLayout.LayoutParams(dp(40), dp(40), Gravity.TOP or Gravity.END).apply {
-            setMargins(0, dp(10), dp(10), 0)
+        root.addView(menuBtn, FrameLayout.LayoutParams(dp(40), dp(40), Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply {
+            setMargins(0, dp(6), 0, 0)
         })
+        menuBtn.alpha = 0.7f
         pauseView = buildPause()
         root.addView(pauseView, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
 
@@ -361,6 +362,7 @@ class PlayerActivity : AppCompatActivity() {
             labels.add(l)
             acts.add(a)
         }
+        add("☰  Emulator menu") { openEmulatorMenu() }
         add("Sound: " + if (soundOn) "on (tap to turn off)" else "off (tap to turn on)") { toggleSound() }
         add("Screen: $orientationName (tap to change)") { nextOrientation() }
         add("💾  Save state") { clickEmulatorButton("save", "Saving state") }
@@ -388,6 +390,26 @@ class PlayerActivity : AppCompatActivity() {
         AlertDialog.Builder(this)
             .setItems(labels.toTypedArray()) { _, which -> acts[which]() }
             .show()
+    }
+
+    /** Opent het eigen menu van de emulator (EmulatorJS), ook als de knop ervan niet bereikbaar is. */
+    private fun openEmulatorMenu() {
+        val js = """
+            (function() {
+              try {
+                var e = window.EJS_emulator;
+                if (e && e.menu && e.menu.open) { e.menu.open(); return 'ok'; }
+              } catch (err) {}
+              try {
+                var b = document.querySelector('.ejs_menu_bar_button, .ejs_menu_button, [class*=menu_bar] button');
+                if (b) { b.click(); return 'ok'; }
+              } catch (err) {}
+              return 'none';
+            })();
+        """.trimIndent()
+        web.evaluateJavascript(js) { r ->
+            if (r?.contains("ok") != true) Toast.makeText(this, "Couldn't open the emulator menu", Toast.LENGTH_SHORT).show()
+        }
     }
 
     // ---------- pauzemenu ----------
