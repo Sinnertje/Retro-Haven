@@ -888,7 +888,7 @@ class PlayerActivity : AppCompatActivity() {
           window.addEventListener('resize', function() { setTimeout(L.apply, 400); });
           window.__rhLayout = L;
           return 'ok';
-        })(${game.platformId});
+        })(${game?.platformId ?: -1});
     """.trimIndent()
 
     private fun applyLayout() {
