@@ -533,19 +533,20 @@ class LibraryActivity : AppCompatActivity() {
             Toast.makeText(this, "Systems are still loading", Toast.LENGTH_SHORT).show()
             return
         }
-        val names = platforms.map { it.name }.toTypedArray()
-        val checked = BooleanArray(platforms.size) { hiddenIds.contains(platforms[it].id) }
-        AlertDialog.Builder(this)
-            .setTitle("Hidden systems (checked = hidden)")
-            .setMultiChoiceItems(names, checked) { _, i, on -> checked[i] = on }
-            .setPositiveButton("Save") { _, _ ->
-                val keep = hiddenIds - platforms.map { it.id }.toSet()
-                val now = platforms.filterIndexed { i, _ -> checked[i] }.map { it.id }
-                Local.setHiddenPlatforms(this, keep + now)
+        val hidden = HashSet(hiddenIds)
+        Sheet(this, "Hidden systems") {
+            header("Switch on to hide a system")
+            for (p in platforms) {
+                toggle(null, p.name, hidden.contains(p.id)) { on ->
+                    if (on) hidden.add(p.id) else hidden.remove(p.id)
+                }
+            }
+        }.onClose {
+            if (hidden != hiddenIds) {
+                Local.setHiddenPlatforms(this, hidden)
                 applyHidden()
             }
-            .setNegativeButton("Cancel", null)
-            .show()
+        }.show()
     }
 
     private fun applyHidden() {
@@ -559,47 +560,48 @@ class LibraryActivity : AppCompatActivity() {
     }
 
     private fun showSettings() {
-        AlertDialog.Builder(this)
-            .setItems(arrayOf("🎨  Theme: ${Themes.currentName(this)}", "🙈  Hidden systems (${hiddenIds.size})", "🖼  Game view: ${viewNames[viewMode]}", "📊  My stats", "⬇  Check for updates (build ${Updater.installedBuild(this)})", "Log out")) { _, which ->
-                when (which) {
-                    0 -> showThemes()
-                    1 -> showHiddenSystems()
-                    2 -> {
-                        viewMode = (viewMode + 1) % 3
-                        Local.setInt(this, "view", viewMode)
-                        updateOptions()
-                        if (mode == Mode.GAMES || mode == Mode.FAVORITES || mode == Mode.SEARCH) {
-                            setGamesView()
-                            gameAdapter.notifyDataSetChanged()
-                        }
-                        Toast.makeText(this, "Game view: ${viewNames[viewMode]}", Toast.LENGTH_SHORT).show()
-                    }
-                    3 -> startActivity(Intent(this, StatsActivity::class.java))
-                    4 -> Updater.check(this)
-                    5 -> AlertDialog.Builder(this)
-                        .setMessage("Log out and remove the RomM pairing from this phone?")
-                        .setPositiveButton("Log out") { _, _ ->
-                            Store.clear(this)
-                            startActivity(Intent(this, LoginActivity::class.java))
-                            finish()
-                        }
-                        .setNegativeButton("Cancel", null)
-                        .show()
+        Sheet(this, "Settings") {
+            header("Look")
+            item("🎨", "Theme", Themes.currentName(this@LibraryActivity)) { showThemes() }
+            item("🖼", "Game view", viewNames[viewMode], keepOpen = true) {
+                viewMode = (viewMode + 1) % 3
+                Local.setInt(this@LibraryActivity, "view", viewMode)
+                updateOptions()
+                if (mode == Mode.GAMES || mode == Mode.FAVORITES || mode == Mode.SEARCH) {
+                    setGamesView()
+                    gameAdapter.notifyDataSetChanged()
                 }
             }
-            .show()
+            header("Library")
+            item("🙈", "Hidden systems", if (hiddenIds.isEmpty()) "None hidden" else "${hiddenIds.size} hidden") { showHiddenSystems() }
+            item("📊", "My stats") { startActivity(Intent(this@LibraryActivity, StatsActivity::class.java)) }
+            header("App")
+            item("⬇", "Check for updates", "Installed: build ${Updater.installedBuild(this@LibraryActivity)}") { Updater.check(this@LibraryActivity) }
+            item("⎋", "Log out", danger = true) {
+                AlertDialog.Builder(this@LibraryActivity)
+                    .setMessage("Log out and remove the RomM pairing from this phone?")
+                    .setPositiveButton("Log out") { _, _ ->
+                        Store.clear(this@LibraryActivity)
+                        startActivity(Intent(this@LibraryActivity, LoginActivity::class.java))
+                        finish()
+                    }
+                    .setNegativeButton("Cancel", null)
+                    .show()
+            }
+        }.show()
     }
 
     private fun showThemes() {
-        AlertDialog.Builder(this)
-            .setTitle("Theme")
-            .setSingleChoiceItems(Themes.names(this).toTypedArray(), Themes.currentIndex(this)) { d, which ->
-                Themes.set(this, which)
-                d.dismiss()
-                recreate()
+        Sheet(this, "Theme") {
+            val names = Themes.names(this@LibraryActivity)
+            val cur = Themes.currentIndex(this@LibraryActivity)
+            for ((i, n) in names.withIndex()) {
+                choice(n, i == cur) {
+                    Themes.set(this@LibraryActivity, i)
+                    recreate()
+                }
             }
-            .setNegativeButton("Cancel", null)
-            .show()
+        }.show()
     }
 
     private fun goBack() {
@@ -749,11 +751,18 @@ class LibraryActivity : AppCompatActivity() {
             if (now) favIds.add(g.id) else favIds.remove(g.id)
             Toast.makeText(this, if (now) "Added to favorites" else "Removed from favorites", Toast.LENGTH_SHORT).show()
         }
-        AlertDialog.Builder(this)
-            .setTitle(g.name)
-            .setItems(labels.toTypedArray()) { _, which -> actions[which]() }
-            .setNegativeButton("Cancel", null)
-            .show()
+        Sheet(this, g.name) {
+            for ((i, l) in labels.withIndex()) {
+                val icon = when {
+                    l.startsWith("Remove from Continue") -> "🗑"
+                    l.startsWith("Reset") -> "↺"
+                    l.startsWith("Open") -> "🎮"
+                    l.startsWith("Remove from fav") -> "💔"
+                    else -> "⭐"
+                }
+                item(icon, l) { actions[i]() }
+            }
+        }.show()
     }
 
     private fun refreshHero() {
@@ -971,30 +980,28 @@ class LibraryActivity : AppCompatActivity() {
     }
 
     private fun showSortMenu() {
-        AlertDialog.Builder(this)
-            .setTitle("Sort by")
-            .setSingleChoiceItems(sortNames, sortIdx) { d, which ->
-                sortIdx = which
-                Local.setInt(this, "sort", which)
-                d.dismiss()
-                updateOptions()
-                reloadGames()
+        Sheet(this, "Sort by") {
+            for ((i, n) in sortNames.withIndex()) {
+                choice(n, i == sortIdx) {
+                    sortIdx = i
+                    Local.setInt(this@LibraryActivity, "sort", i)
+                    updateOptions()
+                    reloadGames()
+                }
             }
-            .setNegativeButton("Cancel", null)
-            .show()
+        }.show()
     }
 
     private fun showFilterMenu() {
-        AlertDialog.Builder(this)
-            .setTitle("Show")
-            .setSingleChoiceItems(filterNames, filterIdx) { d, which ->
-                filterIdx = which
-                d.dismiss()
-                updateOptions()
-                reloadGames()
+        Sheet(this, "Show") {
+            for ((i, n) in filterNames.withIndex()) {
+                choice(n, i == filterIdx) {
+                    filterIdx = i
+                    updateOptions()
+                    reloadGames()
+                }
             }
-            .setNegativeButton("Cancel", null)
-            .show()
+        }.show()
     }
 
     private fun cycleView() {

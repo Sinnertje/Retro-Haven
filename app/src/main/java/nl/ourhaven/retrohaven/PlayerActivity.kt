@@ -425,50 +425,49 @@ class PlayerActivity : AppCompatActivity() {
     // ---------- menu ----------
 
     private fun showMenu() {
-        val orientationName = when (orientationChoice) {
-            1 -> "Landscape"
-            2 -> "Portrait"
-            else -> "Auto"
-        }
-        val auto = Local.getInt(this, "autosave", 1) == 1
-        val flexOn = Local.getInt(this, "flex", 1) == 1
-        val rewind = Local.getInt(this, "rewind", 0) == 1
-        val labels = ArrayList<String>()
-        val acts = ArrayList<() -> Unit>()
-        fun add(l: String, a: () -> Unit) {
-            labels.add(l)
-            acts.add(a)
-        }
-        add("☰  Emulator menu") { openEmulatorMenu() }
-        add("Sound: " + if (soundOn) "on (tap to turn off)" else "off (tap to turn on)") { toggleSound() }
-        add("Screen: $orientationName (tap to change)") { nextOrientation() }
-        add("💾  Save state") { clickEmulatorButton("save", "Saving state") }
-        add("⏪  Load latest state") { clickEmulatorButton("load", "Loading latest state") }
-        add("📸  Screenshot") { takeScreenshot() }
-        add("⏩  Fast forward: " + if (fastForward) "on (tap to turn off)" else "off (tap to turn on)") { toggleFastForward() }
-        add("↶  Rewind: " + if (rewind) "on (tap to turn off)" else "off (tap to turn on)") {
-            Local.setInt(this, "rewind", if (rewind) 0 else 1)
-            setRewind(!rewind)
-            Toast.makeText(this, if (rewind) "Rewind is off" else "Rewind is on. Use \"Go back 3 seconds\" in this menu.", Toast.LENGTH_LONG).show()
-        }
-        if (rewind) add("↶  Go back 3 seconds") { rewindNow() }
-        add("✋  Edit touch buttons") { startEditButtons() }
-        add("📖  Manual") { openManual() }
-        add("🎮  Touch buttons...") { showTouchSettings() }
-        add("Folded mode: " + if (flexOn) "on (controller on the bottom half)" else "off") {
-            Local.setInt(this, "flex", if (flexOn) 0 else 1)
-            applyFlex(if (!flexOn && foldTop > 0) foldTop else -1)
-            Toast.makeText(this, if (flexOn) "Folded mode is off" else "Folded mode is on", Toast.LENGTH_SHORT).show()
-        }
-        add("DS screen layout...") { showDsLayout() }
-        add("Auto-save when quitting: " + if (auto) "on" else "off") {
-            Local.setInt(this, "autosave", if (auto) 0 else 1)
-            Toast.makeText(this, if (auto) "Auto-save is off" else "Auto-save is on", Toast.LENGTH_SHORT).show()
-        }
-        add("Quit game") { quitGame() }
-        AlertDialog.Builder(this)
-            .setItems(labels.toTypedArray()) { _, which -> acts[which]() }
-            .show()
+        Sheet(this, if (gameTitle.isNotBlank()) gameTitle else (game?.name ?: "Menu")) {
+            val orientationName = when (orientationChoice) {
+                1 -> "Landscape"
+                2 -> "Portrait"
+                else -> "Auto"
+            }
+            val auto = Local.getInt(this@PlayerActivity, "autosave", 1) == 1
+            val flexOn = Local.getInt(this@PlayerActivity, "flex", 1) == 1
+            val rewind = Local.getInt(this@PlayerActivity, "rewind", 0) == 1
+            header("Game")
+            item("☰", "Emulator menu") { openEmulatorMenu() }
+            item("💾", "Save state") { clickEmulatorButton("save", "Saving state") }
+            item("⏪", "Load latest state") { clickEmulatorButton("load", "Loading latest state") }
+            item("📸", "Screenshot") { takeScreenshot() }
+            item("📖", "Manual") { openManual() }
+            header("Play")
+            toggle("⏩", "Fast forward", fastForward) {
+                toggleFastForward()
+                main.postDelayed({ refresh() }, 400)
+            }
+            toggle("↶", "Rewind", rewind, "Use \"Go back 3 seconds\" below") {
+                Local.setInt(this@PlayerActivity, "rewind", if (rewind) 0 else 1)
+                setRewind(!rewind)
+            }
+            item("⏮", "Go back 3 seconds", if (rewind) null else "Turn on Rewind first") {
+                if (rewind) rewindNow() else Toast.makeText(this@PlayerActivity, "Turn on Rewind first", Toast.LENGTH_SHORT).show()
+            }
+            toggle("🔊", "Sound", soundOn) { toggleSound() }
+            toggle("🗂", "Auto-save when quitting", auto) {
+                Local.setInt(this@PlayerActivity, "autosave", if (auto) 0 else 1)
+            }
+            header("Controls and screen")
+            item("✋", "Edit touch buttons", "Drag and resize") { startEditButtons() }
+            item("🎮", "Touch buttons", "Opacity and vibration") { showTouchSettings() }
+            toggle("📱", "Folded mode", flexOn, "Controller on the bottom half") {
+                Local.setInt(this@PlayerActivity, "flex", if (flexOn) 0 else 1)
+                applyFlex(if (!flexOn && foldTop > 0) foldTop else -1)
+            }
+            item("🔄", "Screen", orientationName, keepOpen = true) { nextOrientation() }
+            item("🖥", "DS screen layout") { showDsLayout() }
+            header("")
+            item("⏏", "Quit game", danger = true) { quitGame() }
+        }.show()
     }
 
     /** Opent het eigen menu van de emulator (EmulatorJS), ook als de knop ervan niet bereikbaar is. */
@@ -772,32 +771,22 @@ class PlayerActivity : AppCompatActivity() {
     }
 
     private fun showTouchSettings() {
-        val opacity = Local.getInt(this, "btn_opacity", 100)
-        val vib = Local.getInt(this, "btn_vibrate", 1) == 1
-        AlertDialog.Builder(this)
-            .setTitle("Touch buttons")
-            .setItems(
-                arrayOf(
-                    "Button opacity: $opacity% (tap to change)",
-                    "Vibrate on touch: " + if (vib) "on (tap to turn off)" else "off (tap to turn on)"
-                )
-            ) { _, which ->
-                if (which == 0) {
-                    val next = when (opacity) {
-                        100 -> 70
-                        70 -> 40
-                        else -> 100
-                    }
-                    Local.setInt(this, "btn_opacity", next)
-                    Toast.makeText(this, "Button opacity: $next%", Toast.LENGTH_SHORT).show()
-                } else {
-                    Local.setInt(this, "btn_vibrate", if (vib) 0 else 1)
-                    Toast.makeText(this, if (vib) "Vibration off" else "Vibration on", Toast.LENGTH_SHORT).show()
+        Sheet(this, "Touch buttons") {
+            val opacity = Local.getInt(this@PlayerActivity, "btn_opacity", 100)
+            val vib = Local.getInt(this@PlayerActivity, "btn_vibrate", 1) == 1
+            header("Button opacity")
+            for (v in listOf(100, 70, 40)) {
+                choice("$v%", opacity == v, keepOpen = true) {
+                    Local.setInt(this@PlayerActivity, "btn_opacity", v)
+                    applyTouchPrefs()
                 }
+            }
+            header("Feedback")
+            toggle("📳", "Vibrate on touch", vib) {
+                Local.setInt(this@PlayerActivity, "btn_vibrate", if (vib) 0 else 1)
                 applyTouchPrefs()
             }
-            .setNegativeButton("Close", null)
-            .show()
+        }.show()
     }
 
     /** Zet de doorzichtigheid van de aanraakknoppen en de trilfunctie in de speler. */
@@ -996,9 +985,8 @@ class PlayerActivity : AppCompatActivity() {
     private fun showDsLayout() {
         val names = arrayOf("Top and bottom", "Side by side", "Top screen only", "Bottom screen only")
         val values = arrayOf("Top/Bottom", "Left/Right", "Top Only", "Bottom Only")
-        AlertDialog.Builder(this)
-            .setTitle("DS screen layout")
-            .setItems(names) { _, which ->
+        Sheet(this, "DS screen layout") {
+            for ((which, n) in names.withIndex()) choice(n, false) {
                 val js = """
                     (function(v) {
                       try {
@@ -1019,7 +1007,7 @@ class PlayerActivity : AppCompatActivity() {
                     ).show()
                 }
             }
-            .show()
+        }.show()
     }
 
     private fun toggleSound() {
