@@ -1254,15 +1254,15 @@ class PlayerActivity : AppCompatActivity() {
     /** Zoekt uit welke eigen controller bij het systeem van deze game hoort (onthouden per systeem). */
     private fun resolvePad(base: String, token: String, pid: Int) {
         val cached = if (pid >= 0) Local.padKind(this, pid) else null
-        if (cached != null) {
-            padSpec = if (cached.isEmpty()) null else Pads.spec(cached)
+        if (!cached.isNullOrEmpty()) {
+            padSpec = Pads.spec(cached)
             return
         }
         Thread {
             val name = try { Api.gameInfo(base, token, romId).platform } catch (e: Exception) { null }
             if (name != null) {
                 val kind = Pads.kind("", name)
-                if (pid >= 0) Local.setPadKind(this, pid, kind ?: "")
+                if (pid >= 0 && kind != null) Local.setPadKind(this, pid, kind)
                 main.post {
                     padSpec = kind?.let { Pads.spec(it) }
                     if (!isFinishing) updateController()
