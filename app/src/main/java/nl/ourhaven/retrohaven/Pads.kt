@@ -68,6 +68,7 @@ object Pads {
             n.contains("game gear") || s == "gamegear" || s == "gg" -> "sms"
             n.contains("master system") || s == "sms" -> "sms"
             n.contains("sg-1000") || n.contains("sg1000") || s == "sg1000" -> "sms"
+            n.contains("sega cd") || n.contains("mega-cd") || n.contains("mega cd") || s == "segacd" || s == "megacd" || s == "scd" -> "md"
             n.contains("mega drive") || n.contains("genesis") || s == "genesis" || s == "megadrive" -> "md"
             n.contains("saturn") || s.contains("saturn") -> "saturn"
             n.contains("wonderswan") || s.contains("wonderswan") -> "ws"
