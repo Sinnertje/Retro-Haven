@@ -17,7 +17,15 @@ class BtnEl(override val anchor: Anchor, override val dx: Float, override val dy
 /** Langwerpige knop (Start, Select, schouderknoppen). */
 class PillEl(override val anchor: Anchor, override val dx: Float, override val dy: Float, val w: Float, val h: Float, val label: String, val idx: Int) : El()
 
-class PadSpec(val name: String, val scale: Float, val els: List<El>)
+class PadSpec(val name: String, val scale: Float, val els: List<El>, val floating: Boolean = true)
+
+/** Vaste naam van een onderdeel, waarmee de eigen indeling per knop wordt bewaard. */
+fun El.key(): String = when (this) {
+    is DpadEl -> "dpad"
+    is StickEl -> "stick$axis"
+    is BtnEl -> "b$idx$label"
+    is PillEl -> "p$idx$label"
+}
 
 /**
  * De knopindeling per systeem. De knopnummers zijn die van libretro:
@@ -52,7 +60,7 @@ object Pads {
             n.contains("game boy advance") || s == "gba" -> "gba"
             n.contains("game boy") || s == "gb" || s == "gbc" -> "gb"
             n.contains("nintendo 64") || s == "n64" -> "n64"
-            n.contains("nintendo ds") || s == "nds" -> "snes"
+            n.contains("nintendo ds") || s == "nds" -> "ds"
             n.contains("super nintendo") || s == "snes" || s == "sfam" -> "snes"
             n.contains("nintendo entertainment") || s == "nes" || s == "famicom" -> "nes"
             n.contains("playstation") || s == "ps" || s == "psx" -> "ps"
@@ -98,7 +106,9 @@ object Pads {
 
     fun spec(kind: String): PadSpec? = when (kind) {
         "nes" -> PadSpec("NES", 1f, listOf<El>(DpadEl(Anchor.L)) + two() + pills())
-        "snes" -> PadSpec("SNES / DS", 1f, listOf<El>(DpadEl(Anchor.L)) + diamond() + shoulders() + pills())
+        "snes" -> PadSpec("SNES", 1f, listOf<El>(DpadEl(Anchor.L)) + diamond() + shoulders() + pills())
+        // de DS heeft een touchscreen: een zwevende stick zou aanrakingen van het spel opvangen
+        "ds" -> PadSpec("Nintendo DS", 1f, listOf<El>(DpadEl(Anchor.L)) + diamond() + shoulders() + pills(), floating = false)
         "gb" -> PadSpec("Game Boy", 1f, listOf<El>(DpadEl(Anchor.L)) + two() + pills())
         "gba" -> PadSpec("Game Boy Advance", 1f, listOf<El>(DpadEl(Anchor.L)) + two() + shoulders() + pills())
         "md" -> PadSpec(

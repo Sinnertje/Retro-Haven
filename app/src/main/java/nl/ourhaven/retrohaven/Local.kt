@@ -252,11 +252,39 @@ object Local {
         e.putInt("pad_all", mode).apply()
     }
 
+    /** Hoe je beweegt: 0 = kruis, 1 = duimstick, 2 = zwevende duimstick. Per systeem, anders de keuze voor alle systemen. */
+    fun padMove(c: Context, platformId: Int): Int = p(c).getInt("padmove_$platformId", p(c).getInt("padmove_all", 0))
+
+    fun setPadMove(c: Context, platformId: Int, mode: Int) {
+        p(c).edit().putInt("padmove_$platformId", mode).apply()
+    }
+
+    fun setPadMoveAll(c: Context, mode: Int) {
+        val e = p(c).edit()
+        for (k in p(c).all.keys) if (k.startsWith("padmove_")) e.remove(k)
+        e.putInt("padmove_all", mode).apply()
+    }
+
+    /** Eigen indeling van de controller. Eerst die van deze game, anders die van het systeem. orient is "l" (liggend) of "p" (rechtop). */
+    fun padLayout(c: Context, romId: Int, platformId: Int, orient: String): String? =
+        p(c).getString("padlay_g${romId}_$orient", null) ?: p(c).getString("padlay_s${platformId}_$orient", null)
+
+    fun hasGameLayout(c: Context, romId: Int, orient: String): Boolean = p(c).contains("padlay_g${romId}_$orient")
+
+    /** scope is "g<romId>" voor een game of "s<platformId>" voor een systeem. */
+    fun savePadLayout(c: Context, scope: String, orient: String, json: String) {
+        p(c).edit().putString("padlay_${scope}_$orient", json).apply()
+    }
+
+    fun clearPadLayout(c: Context, scope: String, orient: String) {
+        p(c).edit().remove("padlay_${scope}_$orient").apply()
+    }
+
     /** Onthoudt welk soort controller bij een systeem hoort ("" = geen eigen controller beschikbaar). */
-    fun padKind(c: Context, platformId: Int): String? = p(c).getString("pk_$platformId", null)
+    fun padKind(c: Context, platformId: Int): String? = p(c).getString("pk2_$platformId", null)
 
     fun setPadKind(c: Context, platformId: Int, kind: String) {
-        p(c).edit().putString("pk_$platformId", kind).apply()
+        p(c).edit().putString("pk2_$platformId", kind).apply()
     }
 
     fun setInt(c: Context, key: String, value: Int) {

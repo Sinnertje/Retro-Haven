@@ -74,6 +74,12 @@ class PlayerActivity : AppCompatActivity() {
     private lateinit var pauseView: View
     private lateinit var editBar: View
     private var editingButtons = false
+    private var editingPad = false
+    private var padGameScope = false
+    private lateinit var padBar: LinearLayout
+    private lateinit var padScopeBtn: TextView
+    private lateinit var padHideBtn: TextView
+    private lateinit var padSelText: TextView
     private var gameTitle = ""
     private var foldTop = -1
     private var flexTop = -1
@@ -189,6 +195,45 @@ class PlayerActivity : AppCompatActivity() {
         root.addView(editBar, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply {
             topMargin = dp(8)
         })
+        padBar = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = roundBg(Color.argb(235, 20, 20, 28), dp(22).toFloat()).apply { setStroke(dp(1), C.ORANGE) }
+            setPadding(dp(14), dp(8), dp(14), dp(8))
+            visibility = View.GONE
+        }
+        fun padRow() = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(4) }
+        }
+        padSelText = TextView(this).apply {
+            textSize = 13f
+            setTextColor(Color.WHITE)
+            text = "Tap a button to select it"
+        }
+        padScopeBtn = pill("This system") { togglePadScope() }
+        val row1 = padRow().apply {
+            addView(padSelText)
+            addView(padScopeBtn)
+        }
+        padHideBtn = pill("Hide") { controller.editToggleHidden() }
+        val row2 = padRow().apply {
+            addView(pill("−") { controller.editSize(-0.1f) })
+            addView(pill("+") { controller.editSize(0.1f) })
+            addView(padHideBtn)
+            addView(pill("All −") { controller.editAll(-0.1f) })
+            addView(pill("All +") { controller.editAll(0.1f) })
+        }
+        val row3 = padRow().apply {
+            addView(pill("Reset") { resetPadLayout() })
+            addView(pill("Done") { finishEditPad() })
+        }
+        padBar.addView(row1)
+        padBar.addView(row2)
+        padBar.addView(row3)
+        root.addView(padBar, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply {
+            topMargin = dp(8)
+        })
         pauseView = buildPause()
         root.addView(pauseView, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
 
@@ -284,6 +329,7 @@ class PlayerActivity : AppCompatActivity() {
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
                 when {
+                    editingPad -> finishEditPad()
                     editingButtons -> finishEditButtons()
                     pauseView.visibility == View.VISIBLE -> hidePause()
                     !overlayGone -> finish()
@@ -716,8 +762,10 @@ class PlayerActivity : AppCompatActivity() {
     private fun updateController() {
         if (!::controller.isInitialized) return
         val mode = padMode()
+        val pid = game?.platformId ?: -1
+        val move = Local.padMove(this, pid)
         if (flexTop > 0) {
-            controller.setSpec(padSpec, mode == 2)
+            controller.configure(padSpec, mode == 2, move, null)
             controller.visibility = View.VISIBLE
         } else if (padSpec != null && mode > 0) {
             val dm = resources.displayMetrics
@@ -727,12 +775,97 @@ class PlayerActivity : AppCompatActivity() {
                 if (land) ViewGroup.LayoutParams.MATCH_PARENT else (dm.heightPixels * 0.5f).toInt(),
                 Gravity.BOTTOM
             )
-            controller.setSpec(padSpec, mode == 2)
+            if (!editingPad) padGameScope = Local.hasGameLayout(this, romId, padOrient())
+            controller.configure(padSpec, mode == 2, move, Local.padLayout(this, romId, pid, padOrient()))
             controller.visibility = View.VISIBLE
         } else {
             controller.visibility = View.GONE
         }
         applyTouchPrefs()
+    }
+
+    private fun padOrient(): String {
+        val dm = resources.displayMetrics
+        return if (dm.widthPixels > dm.heightPixels) "l" else "p"
+    }
+
+    private fun padScopeKey(): String = if (padGameScope) "g$romId" else "s${game?.platformId ?: -1}"
+
+    private fun savePad() {
+        Local.savePadLayout(this, padScopeKey(), padOrient(), controller.layoutJson())
+    }
+
+    /** Bewerken van de eigen controller: slepen, groter of kleiner maken, verbergen. Het spel staat dan op pauze. */
+    private fun startEditPad() {
+        if (flexTop > 0) {
+            Toast.makeText(this, "Not available in folded mode", Toast.LENGTH_SHORT).show()
+            return
+        }
+        if (!padOn()) {
+            Toast.makeText(this, "Turn on the own controller first", Toast.LENGTH_LONG).show()
+            return
+        }
+        editingPad = true
+        padGameScope = Local.hasGameLayout(this, romId, padOrient())
+        pauseJs(true)
+        controller.onEdited = { savePad() }
+        controller.onSelected = { updatePadBar() }
+        controller.setEditing(true)
+        padBar.visibility = View.VISIBLE
+        menuBtn.visibility = View.GONE
+        updatePadBar()
+    }
+
+    private fun finishEditPad() {
+        if (!editingPad) return
+        editingPad = false
+        controller.setEditing(false)
+        controller.onEdited = null
+        controller.onSelected = null
+        padBar.visibility = View.GONE
+        menuBtn.visibility = View.VISIBLE
+        pauseJs(false)
+        Toast.makeText(this, if (padGameScope) "Layout saved for this game" else "Layout saved for this system", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun updatePadBar() {
+        padScopeBtn.text = if (padGameScope) "This game only" else "This system"
+        padSelText.text = if (controller.hasSelection()) "Selected: ${controller.selectedLabel()}" else "Tap a button to select it"
+        padHideBtn.text = if (controller.hasSelection() && controller.selectedHidden()) "Show" else "Hide"
+    }
+
+    /** Wisselt tussen een indeling voor het hele systeem en een eigen indeling voor alleen deze game. */
+    private fun togglePadScope() {
+        val pid = game?.platformId ?: -1
+        if (!padGameScope) {
+            // deze game krijgt een kopie van de indeling van het systeem, die je daarna los aanpast
+            padGameScope = true
+            savePad()
+            Toast.makeText(this, "Changes now apply to this game only", Toast.LENGTH_SHORT).show()
+        } else {
+            Local.clearPadLayout(this, "g$romId", padOrient())
+            padGameScope = false
+            controller.configure(padSpec, padMode() == 2, Local.padMove(this, pid), Local.padLayout(this, romId, pid, padOrient()))
+            controller.setEditing(true)
+            Toast.makeText(this, "This game uses the system layout again", Toast.LENGTH_SHORT).show()
+        }
+        updatePadBar()
+    }
+
+    private fun resetPadLayout() {
+        val pid = game?.platformId ?: -1
+        if (padGameScope) {
+            Local.clearPadLayout(this, "g$romId", padOrient())
+            padGameScope = false
+            controller.configure(padSpec, padMode() == 2, Local.padMove(this, pid), Local.padLayout(this, romId, pid, padOrient()))
+            controller.setEditing(true)
+            Toast.makeText(this, "This game uses the system layout again", Toast.LENGTH_SHORT).show()
+        } else {
+            controller.resetLayout()
+            Local.clearPadLayout(this, "s$pid", padOrient())
+            Toast.makeText(this, "Layout reset for this system", Toast.LENGTH_SHORT).show()
+        }
+        updatePadBar()
     }
 
     private fun showControllerSheet() {
@@ -748,9 +881,21 @@ class PlayerActivity : AppCompatActivity() {
             choice("RomM's own buttons", mode == 0, keepOpen = true) { Local.setPadMode(this@PlayerActivity, pid, 0); updateController() }
             choice("Own controller", mode == 1, spec.name, keepOpen = true) { Local.setPadMode(this@PlayerActivity, pid, 1); updateController() }
             choice("Own controller, mirrored", mode == 2, "For left-handed play", keepOpen = true) { Local.setPadMode(this@PlayerActivity, pid, 2); updateController() }
+            val move = Local.padMove(this@PlayerActivity, pid)
+            val eff = if (move == 2 && !spec.floating) 1 else move
+            header("Moving around")
+            choice("D-pad", eff == 0, keepOpen = true) { Local.setPadMove(this@PlayerActivity, pid, 0); updateController() }
+            choice("Thumbstick", eff == 1, "Presses the D-pad directions", keepOpen = true) { Local.setPadMove(this@PlayerActivity, pid, 1); updateController() }
+            if (spec.floating) {
+                choice("Floating thumbstick", eff == 2, "Appears under your thumb", keepOpen = true) { Local.setPadMove(this@PlayerActivity, pid, 2); updateController() }
+            }
+            header("Layout")
+            item("✋", "Edit layout", "Drag, resize and hide buttons") { startEditPad() }
             header("All systems")
             item("🕹", "Own controller everywhere", keepOpen = true) { Local.setPadModeAll(this@PlayerActivity, 1); updateController() }
             item("🎮", "RomM's buttons everywhere", keepOpen = true) { Local.setPadModeAll(this@PlayerActivity, 0); updateController() }
+            item("⭕", "Thumbstick everywhere", keepOpen = true) { Local.setPadMoveAll(this@PlayerActivity, 1); updateController() }
+            item("✚", "D-pad everywhere", keepOpen = true) { Local.setPadMoveAll(this@PlayerActivity, 0); updateController() }
         }.show()
     }
 

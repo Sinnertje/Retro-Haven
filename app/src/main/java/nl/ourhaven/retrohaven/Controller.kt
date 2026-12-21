@@ -3,12 +3,16 @@ package nl.ourhaven.retrohaven
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.DashPathEffect
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
 import android.graphics.Typeface
 import android.view.MotionEvent
 import android.view.View
+import org.json.JSONArray
+import org.json.JSONObject
+import kotlin.math.abs
 import kotlin.math.hypot
 
 /**
@@ -16,34 +20,89 @@ import kotlin.math.hypot
  * Geeft de knoppen door als libretro-nummers: bij gewone knoppen is de waarde 0 of 1,
  * bij een stickrichting (16 t/m 23) loopt de waarde van 0 tot 32767.
  * Een aanraking buiten alle knoppen wordt niet opgevangen, zodat het spel eronder (bijvoorbeeld het touchscreen van de DS) bereikbaar blijft.
+ *
+ * Bewegen kan met het kruis (move 0), een duimstick (move 1) of een zwevende duimstick (move 2); de stick drukt dan de richtingen van het kruis in.
+ * In de bewerkstand kun je elk onderdeel slepen, groter of kleiner maken en verbergen.
  */
 class ControllerView(context: Context, private val onInput: (Int, Int) -> Unit) : View(context) {
-    private class Item(val el: El, var cx: Float = 0f, var cy: Float = 0f, var r: Float = 0f, var w: Float = 0f, var h: Float = 0f) {
+    private class Item(val el: El, val key: String) {
+        var cx = 0f
+        var cy = 0f
+        var r = 0f
+        var w = 0f
+        var h = 0f
         var knobX = 0f
         var knobY = 0f
+        var fx = 0f
+        var fy = 0f
         var ptr = -1
+        var hidden = false
         val rect = RectF()
     }
 
     private var spec: PadSpec = Pads.spec("snes")!!
     private var mirror = false
+    private var move = 0
     private val items = ArrayList<Item>()
     private val cur = IntArray(32)
+    // eigen indeling: sleutel -> [x (0..1 of -1), y (0..1 of -1), grootte, verborgen (0/1)]
+    private val layout = HashMap<String, FloatArray>()
+
+    var editing = false
+        private set
+    private var selectedKey: String? = null
+    private var dragging = false
+    private var dragX = 0f
+    private var dragY = 0f
+    private var startCx = 0f
+    private var startCy = 0f
+
+    /** Wordt aangeroepen als in de bewerkstand iets veranderd is (dan moet de indeling bewaard worden). */
+    var onEdited: (() -> Unit)? = null
+    /** Wordt aangeroepen als een ander onderdeel geselecteerd is. */
+    var onSelected: (() -> Unit)? = null
 
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+    private val dash = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     private val text = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         textAlign = Paint.Align.CENTER
         typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
     }
 
-    fun setSpec(s: PadSpec?, mirrored: Boolean) {
+    // ---------- instellen ----------
+
+    fun configure(s: PadSpec?, mirrored: Boolean, moveMode: Int, layoutJson: String?) {
         spec = s ?: Pads.spec("snes")!!
         mirror = mirrored
+        move = if (moveMode == 2 && !spec.floating) 1 else moveMode
+        parseLayout(layoutJson)
         releaseAll()
         place()
         invalidate()
     }
+
+    private fun parseLayout(json: String?) {
+        layout.clear()
+        if (json.isNullOrBlank()) return
+        try {
+            val o = JSONObject(json)
+            for (k in o.keys()) {
+                val a = o.getJSONArray(k)
+                layout[k] = floatArrayOf(a.optDouble(0, -1.0).toFloat(), a.optDouble(1, -1.0).toFloat(), a.optDouble(2, 1.0).toFloat(), a.optDouble(3, 0.0).toFloat())
+            }
+        } catch (e: Exception) {
+            layout.clear()
+        }
+    }
+
+    fun layoutJson(): String {
+        val o = JSONObject()
+        for ((k, v) in layout) o.put(k, JSONArray().put(v[0].toDouble()).put(v[1].toDouble()).put(v[2].toDouble()).put(v[3].toDouble()))
+        return o.toString()
+    }
+
+    fun hasLayout(): Boolean = layout.isNotEmpty()
 
     private fun releaseAll() {
         for (i in cur.indices) if (cur[i] != 0) {
@@ -57,6 +116,73 @@ class ControllerView(context: Context, private val onInput: (Int, Int) -> Unit) 
         }
     }
 
+    // ---------- bewerkstand ----------
+
+    fun setEditing(on: Boolean) {
+        editing = on
+        dragging = false
+        selectedKey = null
+        releaseAll()
+        invalidate()
+        onSelected?.invoke()
+    }
+
+    fun hasSelection(): Boolean = selectedKey != null
+
+    fun selectedHidden(): Boolean = selectedKey?.let { layout[it]?.get(3) == 1f } ?: false
+
+    fun selectedLabel(): String {
+        val sel = items.firstOrNull { x -> x.key == selectedKey } ?: return ""
+        return when (val el = sel.el) {
+            is DpadEl -> "Move"
+            is StickEl -> if (el.axis == 16) "Left stick" else "Right stick"
+            is BtnEl -> el.label
+            is PillEl -> el.label
+        }
+    }
+
+    private fun entry(key: String): FloatArray = layout.getOrPut(key) { floatArrayOf(-1f, -1f, 1f, 0f) }
+
+    /** Maakt het geselecteerde onderdeel groter of kleiner. */
+    fun editSize(delta: Float) {
+        val k = selectedKey ?: return
+        val a = entry(k)
+        a[2] = (Math.round((a[2] + delta) * 100f) / 100f).coerceIn(0.5f, 2.2f)
+        place()
+        invalidate()
+        onEdited?.invoke()
+    }
+
+    /** Alles tegelijk groter of kleiner. */
+    fun editAll(delta: Float) {
+        val a = entry("_all")
+        a[2] = (Math.round((a[2] + delta) * 100f) / 100f).coerceIn(0.6f, 1.8f)
+        place()
+        invalidate()
+        onEdited?.invoke()
+    }
+
+    fun editToggleHidden() {
+        val k = selectedKey ?: return
+        val a = entry(k)
+        a[3] = if (a[3] == 1f) 0f else 1f
+        place()
+        invalidate()
+        onSelected?.invoke()
+        onEdited?.invoke()
+    }
+
+    fun resetLayout() {
+        layout.clear()
+        selectedKey = null
+        place()
+        invalidate()
+        onSelected?.invoke()
+        onEdited?.invoke()
+    }
+
+    // ---------- plaatsen ----------
+
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         place()
     }
@@ -67,10 +193,14 @@ class ControllerView(context: Context, private val onInput: (Int, Int) -> Unit) 
         items.clear()
         if (w <= 0f || h <= 0f) return
         val land = w > h
+        val all = layout["_all"]?.get(2) ?: 1f
         val u = (if (land) minOf(h * 0.30f, w * 0.16f) else minOf(w * 0.5f, h * 0.9f)) * spec.scale
         val m = if (land) w * 0.02f else w * 0.04f
         val topY = if (land) h * 0.05f else h * 0.03f
         for (el in spec.els) {
+            val key = el.key()
+            val lay = layout[key]
+            val sc = (lay?.get(2) ?: 1f) * all
             val a = if (!mirror) el.anchor else when (el.anchor) {
                 Anchor.L -> Anchor.R
                 Anchor.R -> Anchor.L
@@ -79,8 +209,8 @@ class ControllerView(context: Context, private val onInput: (Int, Int) -> Unit) 
                 Anchor.SEL -> Anchor.STA
                 Anchor.STA -> Anchor.SEL
             }
-            val pw = if (el is PillEl) el.w * u else 0f
-            val ph = if (el is PillEl) el.h * u else 0f
+            val pw = if (el is PillEl) el.w * u * sc else 0f
+            val ph = if (el is PillEl) el.h * u * sc else 0f
             var cx = 0f
             var cy = 0f
             when (a) {
@@ -91,26 +221,38 @@ class ControllerView(context: Context, private val onInput: (Int, Int) -> Unit) 
                 Anchor.SEL -> { cx = if (land) w * 0.14f else w * 0.40f; cy = if (land) h * 0.92f else h * 0.90f }
                 Anchor.STA -> { cx = if (land) w * 0.86f else w * 0.60f; cy = if (land) h * 0.92f else h * 0.90f }
             }
-            val it = Item(el, cx + el.dx * u, cy + el.dy * u)
+            cx += el.dx * u
+            cy += el.dy * u
+            if (lay != null && lay[0] >= 0f && lay[1] >= 0f) {
+                cx = lay[0] * w
+                cy = lay[1] * h
+            }
+            val item = Item(el, key)
+            item.cx = cx
+            item.cy = cy
+            item.hidden = lay?.get(3) == 1f
             when (el) {
-                is DpadEl -> it.r = el.r * u
-                is StickEl -> it.r = el.r * u
-                is BtnEl -> it.r = el.r * u
+                is DpadEl -> item.r = el.r * u * sc
+                is StickEl -> item.r = el.r * u * sc
+                is BtnEl -> item.r = el.r * u * sc
                 is PillEl -> {
-                    it.w = pw
-                    it.h = ph
-                    it.rect.set(it.cx - pw / 2, it.cy - ph / 2, it.cx + pw / 2, it.cy + ph / 2)
+                    item.w = pw
+                    item.h = ph
+                    item.rect.set(cx - pw / 2, cy - ph / 2, cx + pw / 2, cy + ph / 2)
                 }
             }
-            items.add(it)
+            item.fx = cx
+            item.fy = cy
+            items.add(item)
         }
     }
 
+    // ---------- aanraken ----------
+
+    private fun isStickLike(it: Item): Boolean = it.el is StickEl || (it.el is DpadEl && move >= 1)
+
     private fun hitItem(it: Item, x: Float, y: Float): Boolean = when (it.el) {
-        is DpadEl -> {
-            val d = hypot(x - it.cx, y - it.cy)
-            d < it.r * 1.35f
-        }
+        is DpadEl -> hypot(x - it.cx, y - it.cy) < it.r * 1.35f
         is StickEl -> hypot(x - it.cx, y - it.cy) < it.r * 1.4f
         is BtnEl -> hypot(x - it.cx, y - it.cy) < it.r * 1.25f
         is PillEl -> {
@@ -119,17 +261,58 @@ class ControllerView(context: Context, private val onInput: (Int, Int) -> Unit) 
         }
     }
 
+    /** Het gebied waar een zwevende stick begint: de kant van het kruis, onder de schouderknoppen. */
+    private fun inFloatZone(x: Float, y: Float): Boolean {
+        if (move != 2 || editing) return false
+        val d = items.firstOrNull { it.el is DpadEl } ?: return false
+        if (d.hidden) return false
+        val land = width > height
+        val zoneW = if (land) width * 0.36f else width * 0.5f
+        val onSide = if (d.cx < width / 2f) x < zoneW else x > width - zoneW
+        return onSide && y > height * 0.2f
+    }
+
+    private fun otherHit(x: Float, y: Float): Boolean =
+        items.any { !it.hidden && (it.el is BtnEl || it.el is PillEl) && hitItem(it, x, y) }
+
+    private fun canCapture(it: Item, x: Float, y: Float): Boolean {
+        if (it.hidden || it.ptr != -1) return false
+        return when (it.el) {
+            is StickEl -> hitItem(it, x, y)
+            is DpadEl -> when (move) {
+                1 -> hitItem(it, x, y)
+                2 -> inFloatZone(x, y) && !otherHit(x, y)
+                else -> false
+            }
+            else -> false
+        }
+    }
+
     @android.annotation.SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(e: MotionEvent): Boolean {
+        if (editing) return editTouch(e)
         val act = e.actionMasked
         if (act == MotionEvent.ACTION_DOWN) {
-            if (items.none { hitItem(it, e.x, e.y) }) return false
+            val any = items.any { !it.hidden && (hitItem(it, e.x, e.y) && !(it.el is DpadEl && move == 2)) } || inFloatZone(e.x, e.y)
+            if (!any) return false
         }
         val up = act == MotionEvent.ACTION_UP || act == MotionEvent.ACTION_CANCEL
         if (act == MotionEvent.ACTION_DOWN || act == MotionEvent.ACTION_POINTER_DOWN) {
             val i = e.actionIndex
+            val x = e.getX(i)
+            val y = e.getY(i)
             for (it in items) {
-                if (it.el is StickEl && it.ptr == -1 && hitItem(it, e.getX(i), e.getY(i))) it.ptr = e.getPointerId(i)
+                if (canCapture(it, x, y)) {
+                    it.ptr = e.getPointerId(i)
+                    if (it.el is DpadEl && move == 2) {
+                        it.fx = x.coerceIn(it.r, width - it.r)
+                        it.fy = y.coerceIn(it.r, height - it.r)
+                    } else {
+                        it.fx = it.cx
+                        it.fy = it.cy
+                    }
+                    break
+                }
             }
         }
         if (up) {
@@ -143,30 +326,41 @@ class ControllerView(context: Context, private val onInput: (Int, Int) -> Unit) 
         if (!up) {
             // sticks: de vinger die erop begon blijft de stick besturen
             for (it in items) {
-                val el = it.el as? StickEl ?: continue
-                if (it.ptr == -1) { it.knobX = 0f; it.knobY = 0f; continue }
-                val pi = e.findPointerIndex(it.ptr)
-                if (pi < 0 || pi == skip) { it.knobX = 0f; it.knobY = 0f; continue }
-                var vx = (e.getX(pi) - it.cx) / it.r
-                var vy = (e.getY(pi) - it.cy) / it.r
+                if (!isStickLike(it)) continue
+                val pi = if (it.ptr == -1) -1 else e.findPointerIndex(it.ptr)
+                if (pi < 0 || pi == skip) { it.knobX = 0f; it.knobY = 0f; it.ptr = if (pi < 0) -1 else it.ptr; continue }
+                var vx = (e.getX(pi) - it.fx) / it.r
+                var vy = (e.getY(pi) - it.fy) / it.r
                 val len = hypot(vx, vy)
                 if (len > 1f) { vx /= len; vy /= len }
                 it.knobX = vx
                 it.knobY = vy
-                if (len > 0.12f) {
-                    if (vx > 0) now[el.axis] = (vx * 32767).toInt() else now[el.axis + 1] = (-vx * 32767).toInt()
-                    if (vy > 0) now[el.axis + 2] = (vy * 32767).toInt() else now[el.axis + 3] = (-vy * 32767).toInt()
+                val el = it.el
+                if (el is StickEl) {
+                    if (len > 0.12f) {
+                        if (vx > 0) now[el.axis] = (vx * 32767).toInt() else now[el.axis + 1] = (-vx * 32767).toInt()
+                        if (vy > 0) now[el.axis + 2] = (vy * 32767).toInt() else now[el.axis + 3] = (-vy * 32767).toInt()
+                    }
+                } else if (len > 0.3f) {
+                    // duimstick in plaats van kruis: drukt de richtingen van het kruis in (ook schuin)
+                    val nx = vx / len
+                    val ny = vy / len
+                    if (nx > 0.38f) now[7] = 1
+                    if (nx < -0.38f) now[6] = 1
+                    if (ny > 0.38f) now[5] = 1
+                    if (ny < -0.38f) now[4] = 1
                 }
             }
             // knoppen: elke vinger die niet op een stick zit
-            val stickIds = items.filter { it.el is StickEl && it.ptr != -1 }.map { it.ptr }.toSet()
+            val stickIds = items.filter { isStickLike(it) && it.ptr != -1 }.map { it.ptr }.toSet()
             for (i in 0 until e.pointerCount) {
                 if (i == skip || stickIds.contains(e.getPointerId(i))) continue
                 val x = e.getX(i)
                 val y = e.getY(i)
                 for (it in items) {
+                    if (it.hidden) continue
                     when (val el = it.el) {
-                        is DpadEl -> {
+                        is DpadEl -> if (move == 0) {
                             val vx = x - it.cx
                             val vy = y - it.cy
                             val dist = hypot(vx, vy)
@@ -189,7 +383,7 @@ class ControllerView(context: Context, private val onInput: (Int, Int) -> Unit) 
         for (i in now.indices) {
             if (now[i] != cur[i]) {
                 // bij sticks alleen doorgeven als het echt verschilt, dat voorkomt een stortvloed aan berichten
-                if (i in 16..23 && cur[i] != 0 && now[i] != 0 && kotlin.math.abs(now[i] - cur[i]) < 600) continue
+                if (i in 16..23 && cur[i] != 0 && now[i] != 0 && abs(now[i] - cur[i]) < 600) continue
                 cur[i] = now[i]
                 onInput(i, now[i])
             }
@@ -197,6 +391,55 @@ class ControllerView(context: Context, private val onInput: (Int, Int) -> Unit) 
         invalidate()
         return true
     }
+
+    private fun hitEdit(it: Item, x: Float, y: Float): Boolean = when (it.el) {
+        is PillEl -> {
+            val pad = it.h * 0.3f
+            x >= it.rect.left - pad && x <= it.rect.right + pad && y >= it.rect.top - pad && y <= it.rect.bottom + pad
+        }
+        else -> hypot(x - it.cx, y - it.cy) < it.r * 1.25f
+    }
+
+    private fun editTouch(e: MotionEvent): Boolean {
+        when (e.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                val t = items.lastOrNull { hitEdit(it, e.x, e.y) }
+                val before = selectedKey
+                selectedKey = t?.key
+                dragging = t != null
+                if (t != null) {
+                    dragX = e.x
+                    dragY = e.y
+                    startCx = t.cx
+                    startCy = t.cy
+                }
+                invalidate()
+                if (before != selectedKey) onSelected?.invoke()
+            }
+            MotionEvent.ACTION_MOVE -> if (dragging) {
+                val t = items.firstOrNull { it.key == selectedKey } ?: return true
+                t.cx = (startCx + e.x - dragX).coerceIn(0f, width.toFloat())
+                t.cy = (startCy + e.y - dragY).coerceIn(0f, height.toFloat())
+                t.fx = t.cx
+                t.fy = t.cy
+                if (t.el is PillEl) t.rect.set(t.cx - t.w / 2, t.cy - t.h / 2, t.cx + t.w / 2, t.cy + t.h / 2)
+                invalidate()
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> if (dragging) {
+                dragging = false
+                val t = items.firstOrNull { it.key == selectedKey }
+                if (t != null && (abs(t.cx - startCx) > 1f || abs(t.cy - startCy) > 1f)) {
+                    val a = entry(t.key)
+                    a[0] = t.cx / width
+                    a[1] = t.cy / height
+                    onEdited?.invoke()
+                }
+            }
+        }
+        return true
+    }
+
+    // ---------- tekenen ----------
 
     private fun base(isOn: Boolean) {
         fill.color = if (isOn) Color.argb(235, Color.red(C.ORANGE), Color.green(C.ORANGE), Color.blue(C.ORANGE))
@@ -207,20 +450,16 @@ class ControllerView(context: Context, private val onInput: (Int, Int) -> Unit) 
         val d = resources.displayMetrics.density
         line.strokeWidth = 1.5f * d
         line.color = C.OUTLINE
+        dash.strokeWidth = 1.5f * d
+        dash.pathEffect = DashPathEffect(floatArrayOf(8f * d, 6f * d), 0f)
         text.color = if (C.LIGHT) C.ON_CARD else C.TEXT
         for (it in items) {
+            if (it.hidden && !editing) continue
+            val faded = it.hidden
+            if (faded) c.saveLayerAlpha(0f, 0f, width.toFloat(), height.toFloat(), 70)
             when (val el = it.el) {
-                is DpadEl -> drawDpad(c, it)
-                is StickEl -> {
-                    fill.color = Color.argb(70, Color.red(C.CARD), Color.green(C.CARD), Color.blue(C.CARD))
-                    c.drawCircle(it.cx, it.cy, it.r, fill)
-                    c.drawCircle(it.cx, it.cy, it.r, line)
-                    base(it.ptr != -1)
-                    val kx = it.cx + it.knobX * it.r * 0.6f
-                    val ky = it.cy + it.knobY * it.r * 0.6f
-                    c.drawCircle(kx, ky, it.r * 0.42f, fill)
-                    c.drawCircle(kx, ky, it.r * 0.42f, line)
-                }
+                is DpadEl -> if (move == 0) drawDpad(c, it) else drawStick(c, it, true)
+                is StickEl -> drawStick(c, it, false)
                 is BtnEl -> {
                     base(cur[el.idx] != 0)
                     c.drawCircle(it.cx, it.cy, it.r, fill)
@@ -237,7 +476,39 @@ class ControllerView(context: Context, private val onInput: (Int, Int) -> Unit) 
                     c.drawText(el.label, it.cx, it.cy + text.textSize * 0.35f, text)
                 }
             }
+            if (faded) c.restore()
+            if (editing) {
+                dash.color = if (it.key == selectedKey) Color.WHITE else Color.argb(150, 255, 255, 255)
+                dash.strokeWidth = (if (it.key == selectedKey) 3f else 1.5f) * d
+                if (it.el is PillEl) {
+                    val g = 4f * d
+                    c.drawRoundRect(it.rect.left - g, it.rect.top - g, it.rect.right + g, it.rect.bottom + g, it.h / 2 + g, it.h / 2 + g, dash)
+                } else {
+                    c.drawCircle(it.cx, it.cy, it.r * 1.18f, dash)
+                }
+            }
         }
+    }
+
+    /** Ronde stick met een knop. Een stick die als kruis dient (digital = true) tekent de zwevende versie onder je duim. */
+    private fun drawStick(c: Canvas, it: Item, digital: Boolean) {
+        val floating = digital && move == 2 && !editing
+        val active = it.ptr != -1
+        val bx = if (floating && active) it.fx else it.cx
+        val by = if (floating && active) it.fy else it.cy
+        val hint = floating && !active
+        fill.color = Color.argb(if (hint) 35 else 70, Color.red(C.CARD), Color.green(C.CARD), Color.blue(C.CARD))
+        c.drawCircle(bx, by, it.r, fill)
+        val old = line.alpha
+        if (hint) line.alpha = 70
+        c.drawCircle(bx, by, it.r, line)
+        line.alpha = old
+        if (hint) return
+        base(active)
+        val kx = bx + it.knobX * it.r * 0.6f
+        val ky = by + it.knobY * it.r * 0.6f
+        c.drawCircle(kx, ky, it.r * 0.42f, fill)
+        c.drawCircle(kx, ky, it.r * 0.42f, line)
     }
 
     private fun drawDpad(c: Canvas, it: Item) {
