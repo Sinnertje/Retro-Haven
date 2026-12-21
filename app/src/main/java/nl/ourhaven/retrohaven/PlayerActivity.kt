@@ -516,6 +516,7 @@ class PlayerActivity : AppCompatActivity() {
         startTick()
         applyTouchPrefs()
         applyScreen()
+        if (dsBoth()) dsTopBottom()
         if (Local.getInt(this, "rewind", 0) == 1) setRewind(true)
         overlay.animate().alpha(0f).setDuration(300).withEndAction { overlay.visibility = View.GONE }.start()
     }
@@ -565,6 +566,13 @@ class PlayerActivity : AppCompatActivity() {
             }
             item("🔄", "Screen", orientationName, keepOpen = true) { nextOrientation() }
             item("🖼", "Game screen", "Position, size, sharp pixels") { showScreenSheet() }
+            if (padSpec?.name == "Nintendo DS") {
+                val both = Local.getInt(this@PlayerActivity, "ds_both", 1) == 1
+                toggle("🪟", "DS on both halves", both, "Folded mode: touch screen on the bottom half") {
+                    Local.setInt(this@PlayerActivity, "ds_both", if (both) 0 else 1)
+                    updateController()
+                }
+            }
             item("🖥", "DS screen layout") { showDsLayout() }
             header("")
             item("⏏", "Quit game", danger = true) { quitGame() }
@@ -1091,6 +1099,12 @@ class PlayerActivity : AppCompatActivity() {
         if (flexTop > 0) {
             controller.configure(padSpec, mode == 2, move, null)
             controller.visibility = View.VISIBLE
+            if (dsBoth()) {
+                web.layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+                dsTopBottom()
+            } else {
+                web.layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, flexTop)
+            }
         } else if (padSpec != null && mode > 0) {
             val dm = resources.displayMetrics
             val land = dm.widthPixels > dm.heightPixels
@@ -1110,6 +1124,16 @@ class PlayerActivity : AppCompatActivity() {
         }
         applyTouchPrefs()
         applyScreen()
+    }
+
+    /** Knikstand met een DS-game: het beeld krijgt het hele scherm, het onderste DS-scherm komt op de onderste helft. */
+    private fun dsBoth(): Boolean = flexTop > 0 && padSpec?.name == "Nintendo DS" && Local.getInt(this, "ds_both", 1) == 1
+
+    private fun dsTopBottom() {
+        web.evaluateJavascript(
+            "(function(){try{if(window.EJS_emulator&&EJS_emulator.changeSettingOption){EJS_emulator.changeSettingOption('melonds_screen_layout','Top/Bottom');}}catch(e){}})();",
+            null
+        )
     }
 
     private fun padOrient(): String {
