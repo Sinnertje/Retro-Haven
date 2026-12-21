@@ -236,6 +236,29 @@ object Local {
 
     fun getInt(c: Context, key: String, def: Int): Int = p(c).getInt(key, def)
 
+    // ---------- eigen controller per systeem ----------
+
+    /** 0 = knoppen van RomM, 1 = eigen controller, 2 = eigen controller gespiegeld. Per systeem, anders de keuze voor alle systemen. */
+    fun padMode(c: Context, platformId: Int): Int = p(c).getInt("pad_$platformId", p(c).getInt("pad_all", 0))
+
+    fun setPadMode(c: Context, platformId: Int, mode: Int) {
+        p(c).edit().putInt("pad_$platformId", mode).apply()
+    }
+
+    /** Zet één keuze voor alle systemen en vergeet de keuzes per systeem. */
+    fun setPadModeAll(c: Context, mode: Int) {
+        val e = p(c).edit()
+        for (k in p(c).all.keys) if (k.startsWith("pad_")) e.remove(k)
+        e.putInt("pad_all", mode).apply()
+    }
+
+    /** Onthoudt welk soort controller bij een systeem hoort ("" = geen eigen controller beschikbaar). */
+    fun padKind(c: Context, platformId: Int): String? = p(c).getString("pk_$platformId", null)
+
+    fun setPadKind(c: Context, platformId: Int, kind: String) {
+        p(c).edit().putString("pk_$platformId", kind).apply()
+    }
+
     fun setInt(c: Context, key: String, value: Int) {
         p(c).edit().putInt(key, value).apply()
     }

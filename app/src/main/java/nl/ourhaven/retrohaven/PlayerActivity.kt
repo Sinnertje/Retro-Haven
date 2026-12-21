@@ -70,6 +70,7 @@ class PlayerActivity : AppCompatActivity() {
     private var quitting = false
     private lateinit var menuBtn: TextView
     private lateinit var controller: ControllerView
+    private var padSpec: PadSpec? = null
     private lateinit var pauseView: View
     private lateinit var editBar: View
     private var editingButtons = false
@@ -134,9 +135,9 @@ class PlayerActivity : AppCompatActivity() {
         web = WebView(this)
         web.setBackgroundColor(Color.BLACK)
         root.addView(web, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-        controller = ControllerView(this) { idx, down ->
-            sendInput(idx, down)
-            if (down && Local.getInt(this, "btn_vibrate", 1) == 1) Bridge().vibrate()
+        controller = ControllerView(this) { idx, value ->
+            sendInput(idx, value)
+            if (idx < 16 && value == 1 && Local.getInt(this, "btn_vibrate", 1) == 1) Bridge().vibrate()
         }.apply { visibility = View.GONE }
         root.addView(controller, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(300), Gravity.BOTTOM))
 
@@ -192,6 +193,8 @@ class PlayerActivity : AppCompatActivity() {
         root.addView(pauseView, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
 
         setContentView(root)
+        resolvePad(base, token, intent.getIntExtra("pid", -1))
+        updateController()
 
         WindowInsetsControllerCompat(window, root).apply {
             hide(WindowInsetsCompat.Type.systemBars())
@@ -458,6 +461,7 @@ class PlayerActivity : AppCompatActivity() {
             }
             header("Controls and screen")
             item("✋", "Edit touch buttons", "Drag and resize") { startEditButtons() }
+            item("🕹", "Controller", (if (padMode() == 1) "Own controller" else if (padMode() == 2) "Own, mirrored" else "RomM's buttons")) { showControllerSheet() }
             item("🎮", "Touch buttons", "Opacity and vibration") { showTouchSettings() }
             toggle("📱", "Folded mode", flexOn, "Controller on the bottom half") {
                 Local.setInt(this@PlayerActivity, "flex", if (flexOn) 0 else 1)
@@ -675,8 +679,7 @@ class PlayerActivity : AppCompatActivity() {
 
     // ---------- knikstand ----------
 
-    private fun sendInput(idx: Int, down: Boolean) {
-        val v = if (down) 1 else 0
+    private fun sendInput(idx: Int, v: Int) {
         web.evaluateJavascript("(function(i,v){try{EJS_emulator.gameManager.simulateInput(0,i,v);}catch(e){}})($idx,$v);", null)
     }
 
@@ -699,12 +702,81 @@ class PlayerActivity : AppCompatActivity() {
             controller.layoutParams = FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, (total - top).coerceAtLeast(dp(200)), Gravity.BOTTOM
             )
-            controller.visibility = View.VISIBLE
         } else {
             web.layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+        }
+        updateController()
+    }
+
+    /** Eigen controller aan of uit, met de knopindeling van dit systeem. In knikstand altijd het paneel onderin; anders eventueel over het spel heen. */
+    private fun padMode(): Int = Local.getInt(this, "pad_${game?.platformId ?: -1}", Local.getInt(this, "pad_all", 0))
+
+    private fun padOn(): Boolean = flexTop <= 0 && padSpec != null && padMode() > 0
+
+    private fun updateController() {
+        if (!::controller.isInitialized) return
+        val mode = padMode()
+        if (flexTop > 0) {
+            controller.setSpec(padSpec, mode == 2)
+            controller.visibility = View.VISIBLE
+        } else if (padSpec != null && mode > 0) {
+            val dm = resources.displayMetrics
+            val land = dm.widthPixels > dm.heightPixels
+            controller.layoutParams = FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                if (land) ViewGroup.LayoutParams.MATCH_PARENT else (dm.heightPixels * 0.5f).toInt(),
+                Gravity.BOTTOM
+            )
+            controller.setSpec(padSpec, mode == 2)
+            controller.visibility = View.VISIBLE
+        } else {
             controller.visibility = View.GONE
         }
         applyTouchPrefs()
+    }
+
+    private fun showControllerSheet() {
+        val spec = padSpec
+        if (spec == null) {
+            Toast.makeText(this, "No own controller for this system yet", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val pid = game?.platformId ?: -1
+        Sheet(this, "Controller") {
+            val mode = padMode()
+            header("This system")
+            choice("RomM's own buttons", mode == 0, keepOpen = true) { Local.setPadMode(this@PlayerActivity, pid, 0); updateController() }
+            choice("Own controller", mode == 1, spec.name, keepOpen = true) { Local.setPadMode(this@PlayerActivity, pid, 1); updateController() }
+            choice("Own controller, mirrored", mode == 2, "For left-handed play", keepOpen = true) { Local.setPadMode(this@PlayerActivity, pid, 2); updateController() }
+            header("All systems")
+            item("🕹", "Own controller everywhere", keepOpen = true) { Local.setPadModeAll(this@PlayerActivity, 1); updateController() }
+            item("🎮", "RomM's buttons everywhere", keepOpen = true) { Local.setPadModeAll(this@PlayerActivity, 0); updateController() }
+        }.show()
+    }
+
+    /** Zoekt uit welke eigen controller bij het systeem van deze game hoort (onthouden per systeem). */
+    private fun resolvePad(base: String, token: String, pid: Int) {
+        val cached = if (pid >= 0) Local.padKind(this, pid) else null
+        if (cached != null) {
+            padSpec = if (cached.isEmpty()) null else Pads.spec(cached)
+            return
+        }
+        Thread {
+            val name = try { Api.gameInfo(base, token, romId).platform } catch (e: Exception) { null }
+            if (name != null) {
+                val kind = Pads.kind("", name)
+                if (pid >= 0) Local.setPadKind(this, pid, kind ?: "")
+                main.post {
+                    padSpec = kind?.let { Pads.spec(it) }
+                    if (!isFinishing) updateController()
+                }
+            }
+        }.start()
+    }
+
+    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+        super.onConfigurationChanged(newConfig)
+        if (::controller.isInitialized) controller.post { updateController() }
     }
 
     /** Sluit het spel af. Staat auto-save aan, dan wordt eerst een bewaarstand gemaakt. */
@@ -889,6 +961,10 @@ class PlayerActivity : AppCompatActivity() {
             Toast.makeText(this, "Not available in folded mode", Toast.LENGTH_SHORT).show()
             return
         }
+        if (padOn()) {
+            Toast.makeText(this, "Not available with the own controller. Choose RomM's buttons under Controller.", Toast.LENGTH_LONG).show()
+            return
+        }
         web.evaluateJavascript(layoutScript() + "\nwindow.__rhLayout.edit();") { r ->
             val n = r?.trim('"')?.toIntOrNull() ?: 0
             if (n <= 0) {
@@ -915,7 +991,7 @@ class PlayerActivity : AppCompatActivity() {
     private fun applyTouchPrefs() {
         val op = Local.getInt(this, "btn_opacity", 100) / 100f
         val vib = Local.getInt(this, "btn_vibrate", 1)
-        val flex = if (flexTop > 0) 1 else 0
+        val flex = if (flexTop > 0 || padOn()) 1 else 0
         val js = """
             (function(op, vib, flex) {
               var st = document.getElementById('rh-style');
