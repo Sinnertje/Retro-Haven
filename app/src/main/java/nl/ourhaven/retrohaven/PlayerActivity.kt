@@ -3,6 +3,8 @@ package nl.ourhaven.retrohaven
 import android.annotation.SuppressLint
 import android.content.ContentValues
 import android.content.Context
+import android.util.Base64
+import java.io.File
 import android.graphics.Bitmap
 import android.graphics.Rect
 import android.provider.MediaStore
@@ -99,6 +101,52 @@ class PlayerActivity : AppCompatActivity() {
                 v.vibrate(VibrationEffect.createOneShot(14, VibrationEffect.DEFAULT_AMPLITUDE))
             } catch (e: Exception) {
                 // geen trilmotor: niets doen
+            }
+        }
+
+        /** Deel van een spelstand uit het spel (base64); deel 0 begint een nieuw bestand. */
+        @JavascriptInterface
+        fun slotPart(slot: Int, i: Int, b64: String) {
+            try {
+                java.io.FileOutputStream(Slots.tmp(this@PlayerActivity, romId, slot), i > 0).use { it.write(Base64.decode(b64, Base64.DEFAULT)) }
+            } catch (e: Exception) {
+                // mislukt: slotDone ziet dat het bestand niet klopt
+            }
+        }
+
+        @JavascriptInterface
+        fun slotDone(slot: Int): Boolean {
+            return try {
+                val t = Slots.tmp(this@PlayerActivity, romId, slot)
+                if (!t.exists() || t.length() == 0L) return false
+                val f = Slots.state(this@PlayerActivity, romId, slot)
+                f.delete()
+                t.renameTo(f)
+            } catch (e: Exception) {
+                false
+            }
+        }
+
+        @JavascriptInterface
+        fun slotChunks(slot: Int): Int {
+            val f = Slots.state(this@PlayerActivity, romId, slot)
+            if (!f.exists()) return 0
+            return ((f.length() + Slots.CHUNK - 1) / Slots.CHUNK).toInt()
+        }
+
+        @JavascriptInterface
+        fun slotRead(slot: Int, i: Int): String {
+            return try {
+                val f = Slots.state(this@PlayerActivity, romId, slot)
+                java.io.RandomAccessFile(f, "r").use { r ->
+                    r.seek(i.toLong() * Slots.CHUNK)
+                    val len = minOf(Slots.CHUNK.toLong(), f.length() - i.toLong() * Slots.CHUNK).toInt()
+                    val buf = ByteArray(len)
+                    r.readFully(buf)
+                    Base64.encodeToString(buf, Base64.NO_WRAP)
+                }
+            } catch (e: Exception) {
+                ""
             }
         }
     }
@@ -467,6 +515,7 @@ class PlayerActivity : AppCompatActivity() {
         overlayGone = true
         startTick()
         applyTouchPrefs()
+        applyScreen()
         if (Local.getInt(this, "rewind", 0) == 1) setRewind(true)
         overlay.animate().alpha(0f).setDuration(300).withEndAction { overlay.visibility = View.GONE }.start()
     }
@@ -487,6 +536,7 @@ class PlayerActivity : AppCompatActivity() {
             item("☰", "Emulator menu") { openEmulatorMenu() }
             item("💾", "Save state") { clickEmulatorButton("save", "Saving state") }
             item("⏪", "Load latest state") { clickEmulatorButton("load", "Loading latest state") }
+            item("⚡", "Quick slots", "3 slots, only on this phone") { showSlots() }
             item("📸", "Screenshot") { takeScreenshot() }
             item("📖", "Manual") { openManual() }
             header("Play")
@@ -514,6 +564,7 @@ class PlayerActivity : AppCompatActivity() {
                 applyFlex(if (!flexOn && foldTop > 0) foldTop else -1)
             }
             item("🔄", "Screen", orientationName, keepOpen = true) { nextOrientation() }
+            item("🖼", "Game screen", "Position, size, sharp pixels") { showScreenSheet() }
             item("🖥", "DS screen layout") { showDsLayout() }
             header("")
             item("⏏", "Quit game", danger = true) { quitGame() }
@@ -575,6 +626,7 @@ class PlayerActivity : AppCompatActivity() {
             clickEmulatorButton("load", "Loading latest state")
             hidePause()
         }
+        btn("⚡  Quick slots", false) { showSlots() }
         btn("⚙  Settings...", false) { showMenu() }
         btn("Quit game", false) { quitGame() }
         return FrameLayout(this).apply {
@@ -618,6 +670,278 @@ class PlayerActivity : AppCompatActivity() {
               } catch (err) {}
               return 'none';
             })($p);
+        """.trimIndent()
+        web.evaluateJavascript(js, null)
+    }
+
+    // ---------- snelle slots ----------
+
+    private val slotJsSave = """
+        (function(slot) {
+          try {
+            var gm = EJS_emulator.gameManager;
+            var d = gm.getState();
+            if (!d || !d.length) return 'none';
+            var CH = %CH%;
+            var n = Math.ceil(d.length / CH);
+            for (var i = 0; i < n; i++) {
+              var s = d.subarray(i * CH, Math.min(d.length, (i + 1) * CH));
+              var b = '';
+              for (var j = 0; j < s.length; j += 8192) {
+                b += String.fromCharCode.apply(null, s.subarray(j, Math.min(s.length, j + 8192)));
+              }
+              RHBridge.slotPart(slot, i, btoa(b));
+            }
+            return RHBridge.slotDone(slot) ? 'ok' : 'fail';
+          } catch (e) { return 'err'; }
+        })(%SLOT%);
+    """.trimIndent()
+
+    private val slotJsLoad = """
+        (function(slot) {
+          try {
+            var n = RHBridge.slotChunks(slot);
+            if (!n) return 'none';
+            var parts = [], tot = 0;
+            for (var i = 0; i < n; i++) {
+              var b = atob(RHBridge.slotRead(slot, i));
+              var u = new Uint8Array(b.length);
+              for (var j = 0; j < b.length; j++) u[j] = b.charCodeAt(j);
+              parts.push(u);
+              tot += u.length;
+            }
+            var all = new Uint8Array(tot), o = 0;
+            for (var k = 0; k < parts.length; k++) { all.set(parts[k], o); o += parts[k].length; }
+            EJS_emulator.gameManager.loadState(all);
+            return 'ok';
+          } catch (e) { return 'err'; }
+        })(%SLOT%);
+    """.trimIndent()
+
+    private fun saveSlot(n: Int, after: () -> Unit) {
+        web.evaluateJavascript(slotJsSave.replace("%CH%", Slots.CHUNK.toString()).replace("%SLOT%", n.toString())) { r ->
+            if (r?.contains("ok") != true) {
+                Toast.makeText(this, "Couldn't save to slot $n for this game", Toast.LENGTH_LONG).show()
+                return@evaluateJavascript
+            }
+            captureThumb(n) {
+                Toast.makeText(this, "Saved to slot $n", Toast.LENGTH_SHORT).show()
+                after()
+            }
+        }
+    }
+
+    private fun loadSlot(n: Int) {
+        web.evaluateJavascript(slotJsLoad.replace("%SLOT%", n.toString())) { r ->
+            Toast.makeText(
+                this,
+                if (r?.contains("ok") == true) "Loaded slot $n" else "Couldn't load slot $n",
+                Toast.LENGTH_SHORT
+            ).show()
+        }
+    }
+
+    /** Maakt een klein plaatje van het spel voor bij de slot. Werkt alleen met Android 8 of nieuwer (altijd zo hier). */
+    private fun captureThumb(n: Int, done: () -> Unit) {
+        val w = web.width
+        val h = web.height
+        if (w <= 0 || h <= 0) {
+            done()
+            return
+        }
+        val hadPad = controller.visibility
+        web.evaluateJavascript(
+            "(function(){var s=document.getElementById('rh-shot');if(!s){s=document.createElement('style');s.id='rh-shot';document.head.appendChild(s);}s.textContent='.ejs_virtualGamepad_parent{visibility:hidden !important;}';})();",
+            null
+        )
+        controller.visibility = View.INVISIBLE
+        menuBtn.visibility = View.INVISIBLE
+        main.postDelayed({
+            val loc = IntArray(2)
+            web.getLocationInWindow(loc)
+            val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+            fun restore() {
+                controller.visibility = hadPad
+                menuBtn.visibility = View.VISIBLE
+                web.evaluateJavascript("(function(){var s=document.getElementById('rh-shot');if(s)s.textContent='';})();", null)
+            }
+            try {
+                PixelCopy.request(window, Rect(loc[0], loc[1], loc[0] + w, loc[1] + h), bmp, { result ->
+                    restore()
+                    if (result == PixelCopy.SUCCESS) {
+                        Thread {
+                            try {
+                                saveThumb(bmp, n)
+                            } catch (e: Exception) {
+                                // geen plaatje: de slot werkt gewoon
+                            }
+                            main.post { done() }
+                        }.start()
+                    } else {
+                        done()
+                    }
+                }, main)
+            } catch (e: Exception) {
+                restore()
+                done()
+            }
+        }, 150)
+    }
+
+    /** Snijdt de zwarte randen weg en bewaart een klein jpg-plaatje. */
+    private fun saveThumb(bmp: Bitmap, n: Int) {
+        val small = Bitmap.createScaledBitmap(bmp, 160, (160f * bmp.height / bmp.width).toInt().coerceAtLeast(1), true)
+        var minX = small.width
+        var minY = small.height
+        var maxX = -1
+        var maxY = -1
+        for (y in 0 until small.height) {
+            for (x in 0 until small.width) {
+                val c = small.getPixel(x, y)
+                if (Color.red(c) + Color.green(c) + Color.blue(c) > 45) {
+                    if (x < minX) minX = x
+                    if (x > maxX) maxX = x
+                    if (y < minY) minY = y
+                    if (y > maxY) maxY = y
+                }
+            }
+        }
+        var src = bmp
+        if (maxX > minX && maxY > minY && (maxX - minX) * (maxY - minY) > small.width * small.height / 10) {
+            val sx = bmp.width.toFloat() / small.width
+            val sy = bmp.height.toFloat() / small.height
+            val x0 = (minX * sx).toInt().coerceIn(0, bmp.width - 2)
+            val y0 = (minY * sy).toInt().coerceIn(0, bmp.height - 2)
+            val x1 = ((maxX + 1) * sx).toInt().coerceIn(x0 + 1, bmp.width)
+            val y1 = ((maxY + 1) * sy).toInt().coerceIn(y0 + 1, bmp.height)
+            src = Bitmap.createBitmap(bmp, x0, y0, x1 - x0, y1 - y0)
+        }
+        val tw = 320
+        val th = (tw.toFloat() * src.height / src.width).toInt().coerceIn(1, 480)
+        val out = Bitmap.createScaledBitmap(src, tw, th, true)
+        Slots.thumb(this, romId, n).outputStream().use { out.compress(Bitmap.CompressFormat.JPEG, 80, it) }
+    }
+
+    private fun px(v: Int): Int = dp(v)
+
+    private fun showSlots() {
+        Sheet(this, "Quick slots") {
+            header("Only on this phone")
+            val sheet = this
+            val fmt = java.text.SimpleDateFormat("d MMM, HH:mm", java.util.Locale.getDefault())
+            for (n in 1..3) {
+                val t = Slots.time(this@PlayerActivity, romId, n)
+                val row = LinearLayout(this@PlayerActivity).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    background = roundBg(C.CHIP, px(14).toFloat())
+                    setPadding(px(8), px(8), px(10), px(8))
+                    layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = px(6) }
+                }
+                val img = ImageView(this@PlayerActivity).apply {
+                    scaleType = ImageView.ScaleType.CENTER_CROP
+                    setBackgroundColor(Color.argb(60, 0, 0, 0))
+                    val tf = Slots.thumb(this@PlayerActivity, romId, n)
+                    if (t > 0 && tf.exists()) {
+                        try {
+                            setImageBitmap(android.graphics.BitmapFactory.decodeFile(tf.absolutePath))
+                        } catch (e: Exception) {
+                            // geen plaatje
+                        }
+                    }
+                }
+                row.addView(img, LinearLayout.LayoutParams(px(92), px(64)))
+                val col = LinearLayout(this@PlayerActivity).apply {
+                    orientation = LinearLayout.VERTICAL
+                    setPadding(px(12), 0, px(8), 0)
+                }
+                col.addView(TextView(this@PlayerActivity).apply {
+                    text = "Slot $n"
+                    textSize = 15f
+                    setTypeface(C.BODY, Typeface.BOLD)
+                    setTextColor(C.ON_CARD)
+                })
+                col.addView(TextView(this@PlayerActivity).apply {
+                    text = if (t > 0) fmt.format(java.util.Date(t)) else "Empty"
+                    textSize = 12f
+                    setTextColor(C.ON_CARD_MUTED)
+                })
+                row.addView(col, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                fun pill(label: String, primary: Boolean, enabled: Boolean, action: () -> Unit) = TextView(this@PlayerActivity).apply {
+                    text = label
+                    textSize = 13f
+                    setTypeface(C.BODY, Typeface.BOLD)
+                    gravity = Gravity.CENTER
+                    setTextColor(if (primary) C.PLAY_TEXT else C.ON_CARD)
+                    background = roundBg(if (primary) C.PLAY_BG else C.CARD, px(16).toFloat())
+                    alpha = if (enabled) 1f else 0.35f
+                    setPadding(px(12), px(7), px(12), px(7))
+                    layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginStart = px(6) }
+                    if (enabled) setOnClickListener { action() }
+                }
+                row.addView(pill("Save", false, true) {
+                    if (t > 0) {
+                        AlertDialog.Builder(this@PlayerActivity)
+                            .setMessage("Replace what is in slot $n?")
+                            .setPositiveButton("Replace") { _, _ -> saveSlot(n) { sheet.refresh() } }
+                            .setNegativeButton("Cancel", null)
+                            .show()
+                    } else {
+                        saveSlot(n) { sheet.refresh() }
+                    }
+                })
+                row.addView(pill("Load", true, t > 0) {
+                    sheet.dismiss()
+                    loadSlot(n)
+                    if (pauseView.visibility == View.VISIBLE) hidePause()
+                })
+                sheet.add(row)
+            }
+        }.show()
+    }
+
+    // ---------- spelscherm: plek, grootte, scherpe pixels ----------
+
+    private fun scrPos(): Int = Local.getInt(this, "scr_pos", 0)
+
+    private fun scrScale(): Int = Local.getInt(this, "scr_scale", 100)
+
+    private fun scrSharp(): Boolean = Local.getInt(this, "scr_sharp", 0) == 1
+
+    private fun showScreenSheet() {
+        Sheet(this, "Game screen") {
+            header("Position (portrait, own controller)")
+            choice("Centered", scrPos() == 0, keepOpen = true) { Local.setInt(this@PlayerActivity, "scr_pos", 0); updateController() }
+            choice("At the top, above the controller", scrPos() == 1, keepOpen = true) { Local.setInt(this@PlayerActivity, "scr_pos", 1); updateController() }
+            header("Size")
+            for (v in listOf(100, 115, 130, 150)) {
+                choice(if (v == 100) "Normal" else "$v%", scrScale() == v, keepOpen = true) {
+                    Local.setInt(this@PlayerActivity, "scr_scale", v)
+                    applyScreen()
+                }
+            }
+            header("Picture")
+            toggle("▦", "Sharp pixels", scrSharp(), "No blur when the picture is enlarged") {
+                Local.setInt(this@PlayerActivity, "scr_sharp", if (scrSharp()) 0 else 1)
+                applyScreen()
+            }
+        }.show()
+    }
+
+    /** Zet grootte en scherpe pixels van het spelbeeld. */
+    private fun applyScreen() {
+        if (!::web.isInitialized) return
+        val sc = scrScale() / 100f
+        val origin = if (scrPos() == 1 && flexTop <= 0) "center top" else "center center"
+        val css = (if (scrSharp()) "canvas{image-rendering:pixelated !important;image-rendering:crisp-edges !important;}" else "") +
+            (if (scrScale() != 100) "canvas{transform:scale($sc) !important;transform-origin:$origin !important;}" else "")
+        val js = """
+            (function(css) {
+              var st = document.getElementById('rh-screen');
+              if (!st) { st = document.createElement('style'); st.id = 'rh-screen'; document.head.appendChild(st); }
+              st.textContent = css;
+              try { window.dispatchEvent(new Event('resize')); } catch (e) {}
+            })('$css');
         """.trimIndent()
         web.evaluateJavascript(js, null)
     }
@@ -778,10 +1102,14 @@ class PlayerActivity : AppCompatActivity() {
             if (!editingPad) padGameScope = Local.hasGameLayout(this, romId, padOrient())
             controller.configure(padSpec, mode == 2, move, Local.padLayout(this, romId, pid, padOrient()))
             controller.visibility = View.VISIBLE
+            val topH = if (!land && scrPos() == 1) (dm.heightPixels * 0.5f).toInt() else ViewGroup.LayoutParams.MATCH_PARENT
+            web.layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, topH)
         } else {
             controller.visibility = View.GONE
+            web.layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         }
         applyTouchPrefs()
+        applyScreen()
     }
 
     private fun padOrient(): String {

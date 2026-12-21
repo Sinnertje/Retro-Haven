@@ -53,6 +53,11 @@ class Sheet(private val a: Activity, private val title: String?, private val bui
         })
     }
 
+    /** Eigen view in het menu zetten. */
+    fun add(v: View) {
+        list.addView(v)
+    }
+
     /** Gewoon item. Met danger=true wordt het rood. Het menu sluit na een tik, tenzij keepOpen. */
     fun item(icon: String?, label: String, sub: String? = null, danger: Boolean = false, keepOpen: Boolean = false, action: () -> Unit) {
         val row = row(icon, label, sub, danger)

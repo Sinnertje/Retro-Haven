@@ -42,6 +42,39 @@ class LibraryActivity : AppCompatActivity() {
     private enum class Mode { SYSTEMS, GAMES, FAVORITES, SEARCH, COLLECTIONS }
 
     private val io = Executors.newFixedThreadPool(2)
+    private val exportLauncher = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.CreateDocument("application/zip")) { uri ->
+        if (uri != null) {
+            Toast.makeText(this, "Making back-up...", Toast.LENGTH_SHORT).show()
+            io.execute {
+                val ok = Backup.export(this, uri)
+                main.post { Toast.makeText(this, if (ok) "Back-up saved" else "Back-up failed", Toast.LENGTH_LONG).show() }
+            }
+        }
+    }
+    private val importLauncher = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            AlertDialog.Builder(this)
+                .setMessage("Replace everything on this phone (favorites, status, play time, layouts, slots) with this back-up?")
+                .setPositiveButton("Restore") { _, _ ->
+                    Toast.makeText(this, "Restoring...", Toast.LENGTH_SHORT).show()
+                    io.execute {
+                        val ok = Backup.import(this, uri)
+                        main.post {
+                            if (ok) {
+                                Toast.makeText(this, "Back-up restored", Toast.LENGTH_LONG).show()
+                                Shortcuts.update(this)
+                                ContinueWidget.refresh(this)
+                                recreate()
+                            } else {
+                                Toast.makeText(this, "That isn't a Retro Haven back-up", Toast.LENGTH_LONG).show()
+                            }
+                        }
+                    }
+                }
+                .setNegativeButton("Cancel", null)
+                .show()
+        }
+    }
     private val main = Handler(Looper.getMainLooper())
 
     private lateinit var base: String
@@ -575,6 +608,12 @@ class LibraryActivity : AppCompatActivity() {
             header("Library")
             item("🙈", "Hidden systems", if (hiddenIds.isEmpty()) "None hidden" else "${hiddenIds.size} hidden") { showHiddenSystems() }
             item("📊", "My stats") { startActivity(Intent(this@LibraryActivity, StatsActivity::class.java)) }
+            header("Back-up")
+            item("📤", "Export back-up", "Favorites, status, play time, layouts, slots") {
+                val d = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date())
+                exportLauncher.launch("RetroHaven-backup-$d.zip")
+            }
+            item("📥", "Restore back-up") { importLauncher.launch(arrayOf("application/zip", "application/octet-stream", "*/*")) }
             header("App")
             item("⬇", "Check for updates", "Installed: build ${Updater.installedBuild(this@LibraryActivity)}") { Updater.check(this@LibraryActivity) }
             item("⎋", "Log out", danger = true) {
