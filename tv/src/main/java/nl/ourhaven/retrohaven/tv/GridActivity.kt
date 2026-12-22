@@ -57,6 +57,12 @@ class GridActivity : AppCompatActivity() {
     private var local: (() -> List<Game>)? = null
     private var loading = false
     private var generation = 0
+    /** Plek in de hele lijst van games[0]; boven nul na een sprong naar een letter. */
+    private var first = 0
+    /** Letter en de plek waar die begint, van de server. */
+    private var letters: List<Pair<String, Int>> = emptyList()
+    /** Plek in de hele lijst die na het laden gekozen moet worden. */
+    private var wanted = -1
     private lateinit var heading: android.widget.TextView
     private lateinit var grid: RecyclerView
     private lateinit var empty: android.widget.TextView
@@ -117,7 +123,7 @@ class GridActivity : AppCompatActivity() {
         bigConsole = label("", 12f, SOFT)
         side.addView(bigConsole)
         side.addView(View(this), LinearLayout.LayoutParams(1, 0, 1f))
-        side.addView(label("A = open    B = back\nY = favorite    X = search", 12f, SOFT))
+        side.addView(label("A = open    B = back\nY = favorite    X = search\nLB / RB = previous / next letter", 12f, SOFT))
         body.addView(side, LinearLayout.LayoutParams(dp(226), -1))
         grid = RecyclerView(this).apply {
             layoutManager = GridLayoutManager(this@GridActivity, 5)
@@ -192,7 +198,62 @@ class GridActivity : AppCompatActivity() {
             if (e.action == KeyEvent.ACTION_UP) askSearch()
             return true
         }
+        if (e.keyCode == KeyEvent.KEYCODE_BUTTON_L1 || e.keyCode == KeyEvent.KEYCODE_BUTTON_R1) {
+            if (e.action == KeyEvent.ACTION_DOWN && e.repeatCount == 0) jump(if (e.keyCode == KeyEvent.KEYCODE_BUTTON_R1) 1 else -1)
+            return true
+        }
         return super.dispatchKeyEvent(e)
+    }
+
+    /** Naar het begin van de volgende of vorige letter. */
+    private fun jump(dir: Int) {
+        if (local != null || loading || letters.isEmpty()) return
+        val focused = grid.focusedChild?.let { grid.getChildAdapterPosition(it) } ?: -1
+        val now = first + focused.coerceAtLeast(0)
+        val target = (if (dir > 0) letters.firstOrNull { it.second > now } else letters.lastOrNull { it.second < now }) ?: return
+        sub.text = "$total games  \u00B7  ${target.first.uppercase()}"
+        val at = target.second - first
+        if (at >= 0 && at < games.size) {
+            select(at)
+            return
+        }
+        // Nog niet geladen: de lijst vanaf daar opnieuw opbouwen. Per vijf, zodat de kolommen gelijk blijven.
+        generation++
+        games.clear()
+        adapter.notifyDataSetChanged()
+        first = target.second / 5 * 5
+        fetched = first
+        wanted = target.second
+        more()
+    }
+
+    private fun select(position: Int) {
+        (grid.layoutManager as GridLayoutManager).scrollToPositionWithOffset(position, 0)
+        grid.post { grid.findViewHolderForAdapterPosition(position)?.itemView?.requestFocus() }
+    }
+
+    /** Het stuk dat vóór de getoonde games komt, na een sprong. */
+    private fun before() {
+        if (loading || local != null || first <= 0) return
+        val base = Store.base(this)
+        val token = Store.token(this) ?: return
+        loading = true
+        val g = generation
+        val from = maxOf(0, first - 60)
+        val count = first - from
+        val pid = platformId
+        val q = search
+        io.execute {
+            val page = try { Api.games(base, token, pid, null, from, count, q) } catch (e: Exception) { null }
+            main.post {
+                if (g != generation || isFinishing) return@post
+                loading = false
+                if (page == null) return@post
+                first = from
+                games.addAll(0, page.items)
+                adapter.notifyItemRangeInserted(0, page.items.size)
+            }
+        }
     }
 
     private fun loadConsoles() {
@@ -248,6 +309,9 @@ class GridActivity : AppCompatActivity() {
         games.clear()
         total = 0
         fetched = 0
+        first = 0
+        wanted = -1
+        letters = emptyList()
         loading = false
         adapter.notifyDataSetChanged()
         more()
@@ -256,6 +320,8 @@ class GridActivity : AppCompatActivity() {
     private fun showLocal(name: String, list: () -> List<Game>) {
         generation++
         local = list
+        first = 0
+        letters = emptyList()
         clearPreview()
         heading.text = name
         games.clear()
@@ -277,8 +343,10 @@ class GridActivity : AppCompatActivity() {
         val offset = fetched
         val pid = platformId
         val q = search
+        // Springen op letter kan alleen in de gewone lijst van één systeem.
+        val withChars = offset == 0 && q.isEmpty() && pid != null
         io.execute {
-            val page = try { Api.games(base, token, pid, null, offset, 60, q) } catch (e: Exception) { null }
+            val page = try { Api.games(base, token, pid, null, offset, 60, q, withChars) } catch (e: Exception) { null }
             main.post {
                 if (g != generation || isFinishing) return@post
                 loading = false
@@ -287,14 +355,19 @@ class GridActivity : AppCompatActivity() {
                     return@post
                 }
                 total = page.total
-                sub.text = "$total games"
+                if (wanted < 0) sub.text = "$total games"
+                if (withChars) letters = page.chars.entries.sortedBy { it.value }.map { it.key to it.value }
                 if (total == 0) empty.text = "No games found."
                 fetched += page.items.size
                 val shown = Hidden.games(this, page.items)
                 val start = games.size
                 games.addAll(shown)
                 adapter.notifyItemRangeInserted(start, shown.size)
-                if (start == 0) focusFirst()
+                if (wanted >= 0) {
+                    val at = (wanted - first).coerceIn(0, maxOf(0, games.size - 1))
+                    wanted = -1
+                    select(at)
+                } else if (start == 0) focusFirst()
                 // Alles op deze bladzijde verborgen: meteen de volgende halen.
                 if (shown.isEmpty() && page.items.isNotEmpty()) more()
             }
@@ -322,6 +395,7 @@ class GridActivity : AppCompatActivity() {
             holder.tile.setOnClickListener { openGame(g) }
             holder.tile.favoriteOnY({ g }) { local?.let { showLocal(heading.text.toString(), it) } }
             if (position > games.size - 15) grid.post { more() }
+            if (first > 0 && position < 15) grid.post { before() }
         }
     }
 }

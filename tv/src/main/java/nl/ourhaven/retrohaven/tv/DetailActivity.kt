@@ -76,6 +76,7 @@ class DetailActivity : AppCompatActivity() {
         idle.reset()
         preview?.start()
         startScroll()
+        if (::played.isInitialized) showPlayed()
     }
 
     /** Tijdens het spelen mag het filmpje geen geheugen kosten. */
@@ -85,6 +86,15 @@ class DetailActivity : AppCompatActivity() {
         main.removeCallbacks(autoScroll)
         preview?.stop()
         super.onPause()
+    }
+
+    private lateinit var played: android.widget.TextView
+
+    /** Hoe lang er op deze tv al aan gespeeld is; pas vanaf een minuut. */
+    private fun showPlayed() {
+        val min = (Local.playTimes(this).firstOrNull { it.first.id == game.id }?.second ?: 0L) / 60000
+        played.text = if (min < 60) "Played $min min" else "Played ${min / 60} h ${min % 60} min"
+        played.visibility = if (min < 1) android.view.View.GONE else android.view.View.VISIBLE
     }
 
     private fun pill(v: android.widget.TextView) = v.apply {
@@ -143,6 +153,12 @@ class DetailActivity : AppCompatActivity() {
             ellipsize = android.text.TextUtils.TruncateAt.END
         })
         val chips = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        played = label("", 12f, Tv.STAR, true).apply {
+            maxLines = 1
+            background = box(Color.argb(70, 0, 0, 0), 14)
+            setPadding(dp(11), dp(4), dp(11), dp(4))
+            visibility = android.view.View.GONE
+        }
         col.addView(chips.margins(t = 8))
         // Drie regels hoog; een langere beschrijving schuift vanzelf langzaam omhoog.
         val summary = label("", 13f, Tv.TEXT).apply { includeFontPadding = false }
@@ -204,6 +220,8 @@ class DetailActivity : AppCompatActivity() {
                     }
                     chips.addView(chip.margins(r = 7))
                 }
+                chips.addView(played)
+                showPlayed()
                 summary.text = info.summary.replace(Regex("\\s+"), " ")
                 details.text = listOf(info.developers, info.size).filter { it.isNotBlank() }.joinToString("  ·  ")
                 if (info.coverLarge.isNotBlank()) Img.bitmap(info.coverLarge, base, token) { if (it != null) cover.setImageBitmap(it) }
@@ -338,10 +356,11 @@ class DetailActivity : AppCompatActivity() {
                 }
                 val menu = SideMenu(this, "Load state", game.name)
                 for (item in list) {
-                    menu.row("load", "${item.date}   ${item.name}") {
+                    val row = menu.row("load", item.date) {
                         menu.dismiss()
                         play(item)
                     }
+                    item.thumb?.let { row.picture(it) }
                 }
                 menu.show()
             }

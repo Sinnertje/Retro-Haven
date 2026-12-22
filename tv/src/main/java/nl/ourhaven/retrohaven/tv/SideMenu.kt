@@ -21,6 +21,8 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import nl.ourhaven.retrohaven.Img
+import nl.ourhaven.retrohaven.Store
 import nl.ourhaven.retrohaven.dp
 import kotlin.math.cos
 import kotlin.math.min
@@ -135,6 +137,13 @@ class MenuRow(c: Context, icon: String?, text: String, action: () -> Unit) : Lin
         setOnFocusChangeListener { _, has -> paint(has) }
         layoutParams = LayoutParams(-1, -2).apply { topMargin = c.dp(2) }
         paint(false)
+    }
+
+    /** Een plaatje in plaats van het icoon, bijvoorbeeld van een save state. */
+    fun picture(url: String) {
+        image.layoutParams = LayoutParams(context.dp(80), context.dp(48)).apply { marginEnd = context.dp(12) }
+        image.scaleType = ImageView.ScaleType.CENTER_CROP
+        Img.load(image, url, Store.base(context), Store.token(context))
     }
 
     private fun paint(on: Boolean) {
