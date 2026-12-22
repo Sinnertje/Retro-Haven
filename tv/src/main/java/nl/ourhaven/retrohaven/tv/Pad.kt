@@ -44,6 +44,29 @@ object Pad {
     fun combo(c: Context): Int = p(c).getInt("combo", 0).coerceIn(0, COMBOS.size - 1)
     fun setCombo(c: Context, i: Int) = p(c).edit().putInt("combo", i).apply()
 
+    /** Snel opslaan en laden tijdens het spel: een eigen knop, eventueel met Select erbij. Standaard uit. */
+    class Quick(val key: Int, val select: Boolean)
+
+    fun quick(c: Context, id: String): Quick? {
+        val v = p(c).getString("quick_$id", null)?.split(":") ?: return null
+        val key = v.getOrNull(1)?.toIntOrNull() ?: return null
+        return Quick(key, v[0] == "1")
+    }
+
+    /** Dezelfde keuze bij de andere actie verdwijnt, anders doet één knop twee dingen. */
+    fun setQuick(c: Context, id: String, q: Quick?) {
+        val e = p(c).edit()
+        if (q == null) e.remove("quick_$id") else {
+            val other = if (id == "save") "load" else "save"
+            val o = quick(c, other)
+            if (o != null && o.key == q.key && o.select == q.select) e.remove("quick_$other")
+            e.putString("quick_$id", "${if (q.select) 1 else 0}:${q.key}")
+        }
+        e.apply()
+    }
+
+    fun quickName(q: Quick?): String = if (q == null) "Off" else (if (q.select) "Select + " else "") + keyName(q.key)
+
     fun isGamepad(d: InputDevice?): Boolean = d != null &&
         (d.sources and InputDevice.SOURCE_GAMEPAD == InputDevice.SOURCE_GAMEPAD ||
             d.sources and InputDevice.SOURCE_JOYSTICK == InputDevice.SOURCE_JOYSTICK)
@@ -156,7 +179,7 @@ object Pad {
 
     fun reset(c: Context) {
         val e = p(c).edit()
-        for (k in p(c).all.keys) if (k.startsWith("map_") || k.startsWith("sys_") || k.startsWith("letters_")) e.remove(k)
+        for (k in p(c).all.keys) if (k.startsWith("map_") || k.startsWith("sys_") || k.startsWith("letters_") || k.startsWith("quick_")) e.remove(k)
         e.apply()
     }
 }

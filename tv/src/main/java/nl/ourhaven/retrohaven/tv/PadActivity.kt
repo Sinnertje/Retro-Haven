@@ -27,6 +27,9 @@ class PadActivity : AppCompatActivity() {
     /** De spelknop waarvoor we op een druk op de controller wachten. */
     private var waiting: Int? = null
     private var status: TextView? = null
+    /** "save" of "load" terwijl we op de snelknop wachten. */
+    private var waitingQuick: String? = null
+    private var selectHeld = false
 
     private lateinit var list: LinearLayout
     private lateinit var panel: LinearLayout
@@ -67,6 +70,7 @@ class PadActivity : AppCompatActivity() {
             item.setOnClickListener {
                 selected = g
                 waiting = null
+                waitingQuick = null
                 step = -1
                 paintList()
                 buildPanel()
@@ -153,6 +157,27 @@ class PadActivity : AppCompatActivity() {
             }
             panel.addView(ScrollView(this).apply { addView(rows) }, LinearLayout.LayoutParams(0, -1, 1f))
         }
+        if (g == null) {
+            val rows = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(8), dp(4), dp(8), dp(4))
+            }
+            rows.addView(label("In game", 15f, Tv.TEXT, true).margins(b = 8))
+            for ((id, name) in listOf("save" to "Quick save", "load" to "Quick load")) {
+                val value = if (waitingQuick == id) "press a button\u2026" else Pad.quickName(Pad.quick(this, id))
+                val b = button("$name   \u2192   $value") {
+                    waitingQuick = id
+                    selectHeld = false
+                    buildPanel("quick$id")
+                }.margins(b = 4, w = -1) as TextView
+                b.textSize = 14f
+                if (waitingQuick == id) b.setTextColor(Tv.ACCENT)
+                b.tag = "quick$id"
+                rows.addView(b)
+            }
+            rows.addView(label("Hold Select while choosing to use Select + button.\nD-pad = turn off.", 12f, Tv.MUTED).margins(t = 8, w = -1))
+            panel.addView(ScrollView(this).apply { addView(rows) }, LinearLayout.LayoutParams(0, -1, 1f))
+        }
         if (focus != null) panel.findViewWithTag<View>(focus)?.requestFocus()
     }
 
@@ -187,6 +212,8 @@ class PadActivity : AppCompatActivity() {
             swallowUp = -1
             return true
         }
+        val quick = waitingQuick
+        if (quick != null) return chooseQuick(e, quick)
         val index = waiting
         if (step < 0 && index == null) return super.dispatchKeyEvent(e)
         if (e.action != KeyEvent.ACTION_DOWN || e.repeatCount > 0) return true
@@ -216,6 +243,22 @@ class PadActivity : AppCompatActivity() {
         device = dev
         picked[e.keyCode] = Pad.ACTIONS[step].first
         next()
+        return true
+    }
+
+    private fun chooseQuick(e: KeyEvent, id: String): Boolean {
+        val pad = Pad.isGamepad(e.device)
+        // Sommige controllers melden Select als Terug.
+        if (pad && (e.keyCode == KeyEvent.KEYCODE_BUTTON_SELECT || e.keyCode == KeyEvent.KEYCODE_BACK)) {
+            selectHeld = e.action == KeyEvent.ACTION_DOWN
+            return true
+        }
+        if (e.action != KeyEvent.ACTION_DOWN || e.repeatCount > 0) return true
+        swallowUp = e.keyCode
+        val dpad = e.keyCode in KeyEvent.KEYCODE_DPAD_UP..KeyEvent.KEYCODE_DPAD_CENTER
+        Pad.setQuick(this, id, if (pad && !dpad) Pad.Quick(e.keyCode, selectHeld) else null)
+        waitingQuick = null
+        buildPanel("quick$id")
         return true
     }
 }

@@ -90,6 +90,9 @@ class PlayerActivity : AppCompatActivity() {
     private var retried = false
     private var failed = false
     private var comboDown = false
+    private var selectHeld = false
+    /** De knop die nu als snelknop is ingedrukt; het loslaten gaat ook niet naar het spel. */
+    private var quickDown = 0
     /** Menuknoppen lang vasthouden: bewaren en terug naar het startscherm. */
     private val holdQuit = Runnable {
         comboDown = false
@@ -680,6 +683,7 @@ class PlayerActivity : AppCompatActivity() {
             return true
         }
         val gamepad = Pad.isGamepad(e.device)
+        if (gamepad && running && quickKey(e)) return true
         // De Terug-knop van de afstandsbediening opent het menu; op sommige controllers is Terug de Select-knop.
         val index = if (e.keyCode == KeyEvent.KEYCODE_BACK) {
             if (gamepad) 2 else null
@@ -709,6 +713,26 @@ class PlayerActivity : AppCompatActivity() {
             main.removeCallbacks(holdQuit)
             showMenu()
         }
+        return true
+    }
+
+    /** Snel opslaan of laden. Geeft true als deze druk niet meer naar het spel mag. */
+    private fun quickKey(e: KeyEvent): Boolean {
+        if (e.keyCode == KeyEvent.KEYCODE_BUTTON_SELECT || e.keyCode == KeyEvent.KEYCODE_BACK) {
+            selectHeld = e.action == KeyEvent.ACTION_DOWN
+            return false
+        }
+        if (e.keyCode == quickDown) {
+            if (e.action == KeyEvent.ACTION_UP) quickDown = 0
+            return true
+        }
+        if (e.action != KeyEvent.ACTION_DOWN || e.repeatCount > 0) return false
+        fun hit(id: String) = Pad.quick(this, id)?.let { it.key == e.keyCode && (!it.select || selectHeld) } == true
+        // Eerst de keuze met Select, anders wint de losse knop het daarvan.
+        val id = listOf("save", "load").filter { hit(it) }.maxByOrNull { if (Pad.quick(this, it)!!.select) 1 else 0 } ?: return false
+        quickDown = e.keyCode
+        if (id == "save") emulator("['save state','savestate']", "Saving state")
+        else emulator("['load latest','load state','loadstate']", "Loading latest state")
         return true
     }
 
@@ -763,6 +787,8 @@ class PlayerActivity : AppCompatActivity() {
 
     private fun releaseAll() {
         comboDown = false
+        selectHeld = false
+        quickDown = 0
         main.removeCallbacks(holdQuit)
         for (p in 0..1) {
             keys[p].clear()
