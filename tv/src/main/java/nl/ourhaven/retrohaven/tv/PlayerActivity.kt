@@ -50,6 +50,8 @@ class PlayerActivity : AppCompatActivity() {
     private lateinit var menu: View
     private lateinit var controls: Controls
     private var slug = ""
+    private lateinit var diag: Diag
+    private var lastReply = 0L
     private lateinit var resume: View
     private val main = Handler(Looper.getMainLooper())
     private var romId = -1
@@ -126,6 +128,8 @@ class PlayerActivity : AppCompatActivity() {
         root.addView(menu, FrameLayout.LayoutParams(-1, -1))
         controls = Controls(this).apply { visibility = View.GONE }
         root.addView(controls, FrameLayout.LayoutParams(-1, -1))
+        diag = Diag(this).apply { visibility = View.GONE }
+        root.addView(diag, FrameLayout.LayoutParams(-1, -1))
         setContentView(root)
         WindowCompat.setDecorFitsSystemWindows(window, false)
         WindowInsetsControllerCompat(window, root).hide(WindowInsetsCompat.Type.systemBars())
@@ -139,8 +143,25 @@ class PlayerActivity : AppCompatActivity() {
             loadWithOverviewMode = true
             mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
         }
-        web.webChromeClient = WebChromeClient()
+        web.webChromeClient = object : WebChromeClient() {
+            override fun onConsoleMessage(m: android.webkit.ConsoleMessage): Boolean {
+                diag.add("${m.messageLevel().name.take(1)} ${m.message()}")
+                return true
+            }
+        }
         web.webViewClient = object : WebViewClient() {
+            // Zonder dit sluit Android de hele app als de speler crasht (vaak te weinig geheugen).
+            override fun onRenderProcessGone(view: WebView, detail: android.webkit.RenderProcessGoneDetail): Boolean {
+                diag.add(if (detail.didCrash()) "APP: the player crashed" else "APP: Android stopped the player (out of memory)")
+                running = false
+                failed = true
+                main.removeCallbacks(watch)
+                menu.visibility = View.GONE
+                diag.visibility = View.VISIBLE
+                diag.refresh("player gone", romSize)
+                return true
+            }
+
             override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
                 view.evaluateJavascript(NO_WEB_GAMEPADS, null)
                 view.evaluateJavascript(authScript(), null)
@@ -187,6 +208,9 @@ class PlayerActivity : AppCompatActivity() {
                     val big = (u.path ?: "").let { it.contains("/content") || it.contains("/cores/") }
                     if (big) c.setRequestProperty("Accept-Encoding", "identity")
                     val code = c.responseCode
+                    val what = u.path ?: ""
+                    if (code >= 400 || what.contains("/content") || what.contains("/cores/"))
+                        diag.add("APP: $code ${c.contentLengthLong} bytes $what")
                     if (code in 300..399) return null
                     val path = u.path ?: ""
                     if (code < 400 && (path.contains("/content") || path.contains("/cores/"))) total = c.contentLengthLong.coerceAtLeast(0L)
@@ -211,6 +235,7 @@ class PlayerActivity : AppCompatActivity() {
                     val reason = c.responseMessage?.takeIf { it.isNotBlank() } ?: "OK"
                     WebResourceResponse(ct.substringBefore(';').trim(), enc, code, reason, headers, stream)
                 } catch (e: Exception) {
+                    diag.add("APP: ${e.javaClass.simpleName} ${u.path}")
                     null
                 }
             }
@@ -258,6 +283,7 @@ class PlayerActivity : AppCompatActivity() {
                 startedAt = System.currentTimeMillis()
                 openPlayer()
                 main.postDelayed(watch, 1000)
+                main.postDelayed(stuck, 1000)
             }
         }.start()
 
@@ -339,6 +365,37 @@ class PlayerActivity : AppCompatActivity() {
             """
             (function() {
               if (window.__retroAutoPlay) clearInterval(window.__retroAutoPlay);
+              // Alles wat de speler en de emulator melden doorgeven aan de app.
+              if (!window.__retroLog) {
+                window.__retroLog = true;
+                window.addEventListener('error', function(e) { console.error('JS: ' + e.message + ' ' + (e.filename || '').split('/').pop() + ':' + e.lineno); });
+                window.addEventListener('unhandledrejection', function(e) { console.error('JS promise: ' + (e.reason && e.reason.message || e.reason)); });
+                var runtime = window.EJS_Runtime;
+                var wrap = function(orig) {
+                  return function(cfg) {
+                    cfg.print = cfg.printErr = function(m) { console.log('core: ' + m); };
+                    cfg.onAbort = function(m) { console.error('core abort: ' + m); };
+                    console.log('emulator loading');
+                    return orig.apply(this, arguments).then(function(mod) {
+                      var call = mod.callMain;
+                      mod.callMain = function(args) {
+                        args.unshift('-v');
+                        console.log('game starting: ' + args.join(' '));
+                        var r = call.apply(this, arguments);
+                        console.log('game started');
+                        return r;
+                      };
+                      return mod;
+                    });
+                  };
+                };
+                if (runtime) runtime = wrap(runtime);
+                Object.defineProperty(window, 'EJS_Runtime', {
+                  configurable: true,
+                  get: function() { return runtime; },
+                  set: function(v) { runtime = v ? wrap(v) : v; }
+                });
+              }
               // Grotere geluidsbuffer (128 in plaats van 64 ms) tegen haperen.
               if (!window.__retroAudio) window.__retroAudio = setInterval(function() {
                 var g = window.EJS_GameManager;
@@ -381,6 +438,7 @@ class PlayerActivity : AppCompatActivity() {
             if (running || failed || isFinishing) return
             web.evaluateJavascript(LOAD_STATE) { r ->
                 if (running || failed) return@evaluateJavascript
+                lastReply = System.currentTimeMillis()
                 val state = try { JSONObject(r ?: "") } catch (e: Exception) { null }
                 if (state?.optBoolean("started") == true) {
                     running = true
@@ -397,6 +455,24 @@ class PlayerActivity : AppCompatActivity() {
                     main.postDelayed(this, 400)
                 }
             }
+        }
+    }
+
+    /** Na 45 seconden zonder voortgang (of bij een fout) komt de foutmelding in beeld. */
+    private val stuck = object : Runnable {
+        override fun run() {
+            if (isFinishing) return
+            if (running) {
+                diag.visibility = View.GONE
+                return
+            }
+            val now = System.currentTimeMillis()
+            if (failed || diag.visibility == View.VISIBLE || now - startedAt > 45000) {
+                diag.visibility = View.VISIBLE
+                val quiet = if (lastReply > 0 && now - lastReply > 5000) "  (player not answering for ${(now - lastReply) / 1000} s)" else ""
+                diag.refresh(lastState.ifEmpty { "opening" } + quiet, romSize)
+            }
+            main.postDelayed(this, 2000)
         }
     }
 
