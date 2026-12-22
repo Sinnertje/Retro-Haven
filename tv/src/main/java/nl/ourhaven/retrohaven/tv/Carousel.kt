@@ -30,7 +30,7 @@ class Carousel(
     context: Context,
     private val platforms: List<Platform>,
     start: Int,
-    private val hint: String,
+    private val hint: (Int) -> String,
     private val onSelect: (Int) -> Unit,
     private val onOpen: (Platform) -> Unit
 ) : View(context) {
@@ -118,7 +118,7 @@ class Carousel(
         text.typeface = Typeface.DEFAULT
         text.color = Color.argb(220, 255, 255, 255)
         text.textSize = s * 0.026f
-        canvas.drawText(hint, width / 2f, s * 0.965f, text)
+        canvas.drawText(hint(selected), width / 2f, s * 0.965f, text)
 
         if (position != selected.toFloat()) {
             val diff = selected - position

@@ -62,6 +62,12 @@ class Preview(c: Context, private val url: String, private val base: String, pri
         texture.alpha = 0f
     }
 
+    /** Helemaal klaar: ook de ophaaldraad mag stoppen. */
+    fun release() {
+        stop()
+        io.shutdown()
+    }
+
     private fun load() {
         if (file != null) { play(); return }
         if (loading) return

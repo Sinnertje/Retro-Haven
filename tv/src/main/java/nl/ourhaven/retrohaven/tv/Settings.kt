@@ -12,15 +12,43 @@ object Settings {
     /** Bij het afsluiten van een game zelf een save state maken. */
     fun autoSave(c: Context): Boolean = p(c).getBoolean("auto_save", true)
 
+    /** Na hoeveel minuten niets doen de filmpjes beginnen; 0 = uit. */
+    fun screensaver(c: Context): Int = p(c).getInt("screensaver", 3)
+
+    private val MINUTES = intArrayOf(1, 3, 5, 0)
+    private fun minutesText(m: Int) = if (m == 0) "Off" else if (m == 1) "1 minute" else "$m minutes"
+
     fun show(a: Activity, platforms: List<Platform>, changed: () -> Unit) {
+        val items = arrayOf(
+            "Auto save when quitting a game:  " + if (autoSave(a)) "On" else "Off",
+            "Screensaver with videos:  " + minutesText(screensaver(a)),
+            "Show systems", "Credits"
+        )
         AlertDialog.Builder(a)
             .setTitle("Settings")
-            .setMultiChoiceItems(arrayOf("Auto save when quitting a game"), booleanArrayOf(autoSave(a))) { _, _, on ->
-                p(a).edit().putBoolean("auto_save", on).apply()
+            .setItems(items) { _, i ->
+                when (i) {
+                    0 -> {
+                        p(a).edit().putBoolean("auto_save", !autoSave(a)).apply()
+                        show(a, platforms, changed)
+                    }
+                    1 -> screensaverChoice(a, platforms, changed)
+                    2 -> systems(a, platforms, changed)
+                    else -> credits(a)
+                }
             }
             .setPositiveButton("Close", null)
-            .setNeutralButton("Credits") { _, _ -> credits(a) }
-            .setNegativeButton("Systems") { _, _ -> systems(a, platforms, changed) }
+            .show()
+    }
+
+    private fun screensaverChoice(a: Activity, platforms: List<Platform>, changed: () -> Unit) {
+        AlertDialog.Builder(a)
+            .setTitle("Screensaver after")
+            .setSingleChoiceItems(MINUTES.map { minutesText(it) }.toTypedArray(), MINUTES.indexOf(screensaver(a))) { d, i ->
+                p(a).edit().putInt("screensaver", MINUTES[i]).apply()
+                d.dismiss()
+                show(a, platforms, changed)
+            }
             .show()
     }
 

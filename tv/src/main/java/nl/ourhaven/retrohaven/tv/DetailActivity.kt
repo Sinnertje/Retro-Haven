@@ -64,9 +64,17 @@ class DetailActivity : AppCompatActivity() {
         main.postDelayed(autoScroll, 5000)
     }
 
+    private val idle = Idle(this)
+
+    override fun onUserInteraction() {
+        super.onUserInteraction()
+        idle.reset()
+    }
+
     override fun onResume() {
         super.onResume()
         resumed = true
+        idle.reset()
         preview?.start()
         startScroll()
     }
@@ -74,6 +82,7 @@ class DetailActivity : AppCompatActivity() {
     /** Tijdens het spelen mag het filmpje geen geheugen kosten. */
     override fun onPause() {
         resumed = false
+        idle.stop()
         main.removeCallbacks(autoScroll)
         preview?.stop()
         super.onPause()

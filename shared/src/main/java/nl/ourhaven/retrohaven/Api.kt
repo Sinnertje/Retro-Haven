@@ -162,6 +162,27 @@ object Api {
         return Page(out, total, chars)
     }
 
+    /** Een stuk van de games van een systeem, alleen die met een filmpje; plus het totaal van het systeem. */
+    fun videoGames(base: String, token: String, platformId: Int, offset: Int, limit: Int): Pair<List<Pair<Game, String>>, Int> {
+        val o = JSONObject(
+            request(
+                base, "/api/roms?limit=$limit&offset=$offset&platform_ids=$platformId&platform_id=$platformId" +
+                    "&with_char_index=false&with_filter_values=false&with_rom_id_index=false&with_total=true", token
+            )
+        )
+        val items = o.getJSONArray("items")
+        val out = ArrayList<Pair<Game, String>>()
+        for (i in 0 until items.length()) {
+            val g = items.getJSONObject(i)
+            val video = videoOf(base, g)
+            if (video.isEmpty()) continue
+            val name = listOf("name", "fs_name_no_ext").map { g.optString(it, "") }
+                .firstOrNull { it.isNotBlank() && it != "null" } ?: "?"
+            out.add(Game(g.getInt("id"), name, coverOf(base, g), g.optInt("platform_id", -1)) to video)
+        }
+        return out to o.optInt("total", items.length())
+    }
+
     /** Kiest een willekeurige game (binnen een systeem of collectie als die is opgegeven). */
     fun randomGame(base: String, token: String, platformId: Int?, collectionId: Int?): Game? {
         val first = games(base, token, platformId, collectionId, 0, 1, "")

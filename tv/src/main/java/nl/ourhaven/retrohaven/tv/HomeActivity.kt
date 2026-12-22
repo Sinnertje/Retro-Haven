@@ -46,6 +46,22 @@ class HomeActivity : AppCompatActivity() {
     private var screen: ScrollView? = null
     private var systems: Carousel? = null
     private var coversChecked = false
+    /** Het vak onder de draaimolen: verder spelen van het gekozen systeem. */
+    private var below: LinearLayout? = null
+    private val picks = HashMap<Int, List<Game>>()
+    private val picking = HashSet<Int>()
+    private val fill = Runnable { fillBelow() }
+    private val idle = Idle(this)
+
+    override fun onPause() {
+        idle.stop()
+        super.onPause()
+    }
+
+    override fun onUserInteraction() {
+        super.onUserInteraction()
+        idle.reset()
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -79,6 +95,7 @@ class HomeActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        idle.reset()
         systems?.invalidate()
         if (Store.token(this) != null && shown != signature()) build()
     }
@@ -150,8 +167,11 @@ class HomeActivity : AppCompatActivity() {
         var carousel: Carousel? = null
         val area = FrameLayout(this)
         if (platforms.isNotEmpty()) {
-            val hint = if (recent.isEmpty()) "" else "\u25BC  Continue playing"
-            val c = Carousel(this, platforms, system, hint, { system = it }) { grid(it.id, name = it.name) }
+            val hint = { i: Int ->
+                val played = platforms.getOrNull(i)?.let { Local.recentFor(this, it.id).isNotEmpty() } == true
+                if (played) "\u25BC  Continue playing" else "\u25BC  Try a game"
+            }
+            val c = Carousel(this, platforms, system, hint, { select(it) }) { grid(it.id, name = it.name) }
             c.id = View.generateViewId()
             area.addView(c, FrameLayout.LayoutParams(-1, -1))
             carousel = c
@@ -167,15 +187,14 @@ class HomeActivity : AppCompatActivity() {
         topArea = area
         if (first == null && error.isEmpty() && recent.isEmpty()) first = bar.getChildAt(0)
         // Minstens een scherm hoog, zodat er niets van de draaimolen blijft staan als je hier bent.
-        val below = LinearLayout(this).apply {
+        val under = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             clipChildren = false
             clipToPadding = false
-            if (recent.isNotEmpty()) minimumHeight = resources.displayMetrics.heightPixels
+            if (carousel != null) minimumHeight = resources.displayMetrics.heightPixels
         }
-        recent.firstOrNull()?.let { g -> hero(below, g).also { if (first == null) first = it } }
-        row(below, "Continue playing", recent.drop(1))?.let { if (first == null) first = it }
-        col.addView(below, LinearLayout.LayoutParams(-1, -2))
+        below = under
+        col.addView(under, LinearLayout.LayoutParams(-1, -2))
         systems = carousel
 
         val back = Backdrop(this)
@@ -187,8 +206,62 @@ class HomeActivity : AppCompatActivity() {
         back.addView(scroll, FrameLayout.LayoutParams(-1, -1))
         screen = scroll
         setContentView(back)
-        recent.firstOrNull()?.let { back.show(it) }
-        first?.requestFocus()
+        val hero = fillBelow()
+        (first ?: hero)?.requestFocus()
+    }
+
+    private fun select(i: Int) {
+        system = i
+        // Meteen leeg, en pas vullen als je even op een systeem blijft staan.
+        below?.removeAllViews()
+        main.removeCallbacks(fill)
+        main.postDelayed(fill, 300)
+    }
+
+    /** Vult het vak onder de draaimolen en geeft de Play-knop terug. */
+    private fun fillBelow(): View? {
+        val under = below ?: return null
+        under.removeAllViews()
+        val platform = if (systems == null) null else platforms.getOrNull(system.coerceIn(0, maxOf(0, platforms.size - 1)))
+        var games = if (platform == null) Hidden.games(this, Local.recent(this)) else Local.recentFor(this, platform.id)
+        var heading = "Continue playing"
+        var more = "Continue playing"
+        if (platform != null) {
+            heading = "Continue playing  \u00B7  ${platform.name}"
+            more = "More ${platform.name} games you played"
+            if (games.isEmpty()) {
+                heading = "Try one of these  \u00B7  ${platform.name}"
+                more = "More to try"
+                games = picks[platform.id] ?: emptyList<Game>().also { pick(platform.id) }
+            }
+        }
+        val g = games.firstOrNull() ?: return null
+        val play = hero(under, g, heading)
+        row(under, more, games.drop(1))
+        backdrop?.show(g)
+        return play
+    }
+
+    /** Een paar willekeurige games voor een systeem waarop nog niet gespeeld is. */
+    private fun pick(pid: Int) {
+        if (!picking.add(pid)) return
+        val base = Store.base(this)
+        val token = Store.token(this) ?: return
+        io.execute {
+            val found = try {
+                val total = Api.games(base, token, pid, null, 0, 1, "").total
+                val off = if (total > 12) (0..(total - 12)).random() else 0
+                Api.games(base, token, pid, null, off, 12, "").items.shuffled()
+            } catch (e: Exception) {
+                null
+            }
+            main.post {
+                picking.remove(pid)
+                if (found == null || isFinishing) return@post
+                picks[pid] = found
+                if (platforms.getOrNull(system)?.id == pid && below?.childCount == 0) fillBelow()
+            }
+        }
     }
 
     /** Tekstmenu bovenin. Onder "Systems" staat een streep, het gekozen item krijgt een wit vlak. */
@@ -257,7 +330,7 @@ class HomeActivity : AppCompatActivity() {
     }
 
     /** Grote balk bovenaan met het laatst gespeelde spel en een screenshot als achtergrond. */
-    private fun hero(col: LinearLayout, g: Game): View {
+    private fun hero(col: LinearLayout, g: Game, heading: String): View {
         val box = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             setPadding(dp(20), dp(16), dp(20), dp(16))
@@ -272,7 +345,7 @@ class HomeActivity : AppCompatActivity() {
             orientation = LinearLayout.VERTICAL
             clipChildren = false
         }
-        text.addView(label("Continue playing", 13f, Tv.STAR))
+        text.addView(label(heading, 13f, Tv.STAR))
         text.addView(label(g.name, 28f, Tv.TEXT, true).apply { maxLines = 2 }.margins(b = 12))
         val buttons = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL

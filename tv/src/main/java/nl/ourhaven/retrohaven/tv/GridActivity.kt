@@ -29,6 +29,23 @@ import java.util.concurrent.Executors
 
 /** De gamelijst van een systeem, de favorieten of het zoekresultaat, over het hele scherm. */
 class GridActivity : AppCompatActivity() {
+    private val idle = Idle(this)
+
+    override fun onResume() {
+        super.onResume()
+        idle.reset()
+    }
+
+    override fun onPause() {
+        idle.stop()
+        super.onPause()
+    }
+
+    override fun onUserInteraction() {
+        super.onUserInteraction()
+        idle.reset()
+    }
+
     private val io = Executors.newSingleThreadExecutor()
     private val main = Handler(Looper.getMainLooper())
     private val games = ArrayList<Game>()
