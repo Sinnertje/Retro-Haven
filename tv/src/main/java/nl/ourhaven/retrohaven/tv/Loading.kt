@@ -67,6 +67,6 @@ class Loading(c: Context, name: String) : LinearLayout(c) {
         step.text = "Couldn't open this game.\n$why"
         bar.visibility = View.GONE
         detail.text = " "
-        hint.text = "Press Back."
+        hint.text = "Press B to go back."
     }
 }
