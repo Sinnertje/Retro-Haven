@@ -1,0 +1,90 @@
+package nl.ourhaven.retrohaven
+
+import android.content.Context
+import android.graphics.Color
+import android.graphics.Typeface
+import android.view.Gravity
+import android.view.ViewGroup
+import android.widget.FrameLayout
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.TextView
+import androidx.recyclerview.widget.RecyclerView
+
+/**
+ * Eén systeem als schermvullende plaat (thema "Console Pictures").
+ * De platen staan op de eigen server, ze zitten niet in de app:
+ * resources/system-art/phone/<systeem>.jpg (rechtop) en resources/system-art/<systeem>.jpg (breed scherm).
+ * Ontbreekt een plaat, dan staan het logo en de naam in beeld.
+ */
+class SystemPage(context: Context) : FrameLayout(context) {
+    private val icon = ImageView(context)
+    private val name = TextView(context)
+    private val picture = ImageView(context)
+    private val count = TextView(context)
+    private var platform: Platform? = null
+    private var base = ""
+    private var token: String? = null
+    private var wanted = ""
+
+    init {
+        layoutParams = RecyclerView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+        val fallback = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setPadding(context.dp(24), 0, context.dp(24), 0)
+        }
+        fallback.addView(icon, LinearLayout.LayoutParams(context.dp(120), context.dp(120)))
+        name.heading(28f)
+        name.setTextColor(Color.WHITE)
+        name.gravity = Gravity.CENTER
+        name.setPadding(0, context.dp(20), 0, 0)
+        fallback.addView(name)
+        addView(fallback, LayoutParams(-1, -1))
+        addView(picture, LayoutParams(-1, -1))
+        count.textSize = 13f
+        count.typeface = Typeface.DEFAULT_BOLD
+        count.setTextColor(Color.WHITE)
+        count.gravity = Gravity.CENTER
+        count.setShadowLayer(context.dp(3).toFloat(), 0f, 1f, Color.argb(160, 0, 0, 0))
+        addView(count, LayoutParams(-1, -2, Gravity.BOTTOM).apply { bottomMargin = context.dp(8) })
+    }
+
+    fun bind(p: Platform, position: Int, total: Int, more: Boolean, base: String, token: String?) {
+        platform = p
+        this.base = base
+        this.token = token
+        setBackgroundColor(blend(accentFor(p.slug.ifBlank { p.name }), Color.BLACK, 0.6f))
+        name.text = p.name
+        Img.load(icon, if (p.slug.isNotBlank()) "$base/assets/platforms/${p.slug}.ico" else null, base, token)
+        val hint = if (more) "\n\u25B2  Continue playing" else ""
+        count.text = "${p.count} ${T.unit()}  \u2022  ${position + 1} / $total$hint"
+        wanted = ""
+        picture.setImageDrawable(null)
+        load()
+    }
+
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        super.onSizeChanged(w, h, oldw, oldh)
+        post { load() }
+    }
+
+    /** Kiest de staande of de brede plaat, passend bij de vorm van het scherm. */
+    private fun load() {
+        val p = platform ?: return
+        if (p.slug.isBlank() || width == 0 || height == 0) return
+        val ratio = width.toFloat() / height
+        val folder = if (ratio > 1.15f) "system-art" else "system-art/phone"
+        // Alleen op een gewoon staand scherm mag er iets van de randen vallen; anders de hele plaat.
+        picture.scaleType = if (ratio < 0.72f) ImageView.ScaleType.CENTER_CROP else ImageView.ScaleType.FIT_CENTER
+        val url = "$base/assets/romm/resources/$folder/${p.slug}.jpg"
+        if (url == wanted) return
+        wanted = url
+        Img.bitmap(url, base, token, 1920) { bmp ->
+            if (wanted != url || bmp == null) return@bitmap
+            // De randen in dezelfde kleur als de plaat.
+            setBackgroundColor(bmp.getPixel(2, bmp.height / 2))
+            picture.setImageBitmap(bmp)
+        }
+    }
+}

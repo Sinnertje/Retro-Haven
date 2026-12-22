@@ -35,6 +35,7 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.LinearSnapHelper
 import androidx.recyclerview.widget.LinearLayoutManager
+import androidx.recyclerview.widget.PagerSnapHelper
 import androidx.recyclerview.widget.RecyclerView
 import java.util.concurrent.Executors
 
@@ -155,6 +156,17 @@ class LibraryActivity : AppCompatActivity() {
     private var muteSearch = false
 
     private val platformAdapter = PlatformAdapter()
+    private val pageAdapter = PageAdapter()
+    private val picturesAdapter = PicturesAdapter()
+    /** De draaimolen met systemen in het thema Console Pictures. */
+    private val pager by lazy {
+        RecyclerView(this).apply {
+            layoutManager = LinearLayoutManager(this@LibraryActivity, LinearLayoutManager.HORIZONTAL, false)
+            adapter = pageAdapter
+            overScrollMode = View.OVER_SCROLL_NEVER
+            PagerSnapHelper().attachToRecyclerView(this)
+        }
+    }
     private val gameAdapter = GameAdapter()
     private val recentAdapter = RecentAdapter()
     private val collectionAdapter = CollectionAdapter()
@@ -541,6 +553,7 @@ class LibraryActivity : AppCompatActivity() {
         shown.clear()
         shown.addAll(platforms.filter { !hiddenIds.contains(it.id) })
         platformAdapter.notifyDataSetChanged()
+        pageAdapter.notifyDataSetChanged()
     }
 
     private fun statusForSystems(): String? = when {
@@ -1154,7 +1167,8 @@ class LibraryActivity : AppCompatActivity() {
         super.onConfigurationChanged(newConfig)
         if (!::recycler.isInitialized) return
         when (mode) {
-            Mode.SYSTEMS -> recycler.layoutManager = systemsLayout()
+            Mode.SYSTEMS -> recycler.layoutManager =
+                if (C.PICTURES) LinearLayoutManager(this) else systemsLayout()
             Mode.COLLECTIONS -> recycler.layoutManager = GridLayoutManager(this, colsFor(170, 2, 6))
             else -> setGamesView()
         }
@@ -1188,11 +1202,22 @@ class LibraryActivity : AppCompatActivity() {
         search.visibility = View.GONE
         header("Retro Haven", false)
         highlightTab(Mode.SYSTEMS)
-        recycler.setPadding(dp(8), dp(4), dp(8), dp(96))
-        recycler.layoutManager = systemsLayout()
-        recycler.adapter = platformAdapter
+        applySystemsView()
         refreshRecent()
         showStatus(if (platforms.isEmpty()) "Loading systems..." else statusForSystems(), platforms.isEmpty())
+    }
+
+    /** Tegels, of in het thema Console Pictures de platen met daaronder Continue playing. */
+    private fun applySystemsView() {
+        if (C.PICTURES) {
+            recycler.setPadding(0, 0, 0, dp(96))
+            recycler.layoutManager = LinearLayoutManager(this)
+            recycler.adapter = picturesAdapter
+        } else {
+            recycler.setPadding(dp(8), dp(4), dp(8), dp(96))
+            recycler.layoutManager = systemsLayout()
+            recycler.adapter = platformAdapter
+        }
     }
 
     private fun loadPlatforms() {
@@ -1691,6 +1716,35 @@ class LibraryActivity : AppCompatActivity() {
             (card.getChildAt(1) as TextView).text = p.name
             card.setOnClickListener { openPlatform(p) }
             card.setOnLongClickListener { confirmHide(p); true }
+        }
+    }
+
+    /** Twee blokken onder elkaar: de platen (een scherm hoog) en de kop met Continue playing. */
+    private inner class PicturesAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
+        override fun getItemCount() = 2
+        override fun getItemViewType(position: Int) = position + 10
+        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RecyclerView.ViewHolder {
+            val view: View = if (viewType == 10) pager else headerBox
+            (view.parent as? ViewGroup)?.removeView(view)
+            view.layoutParams = RecyclerView.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                if (viewType == 10) ViewGroup.LayoutParams.MATCH_PARENT else ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+            return object : RecyclerView.ViewHolder(view) {}
+        }
+        override fun onBindViewHolder(h: RecyclerView.ViewHolder, pos: Int) {}
+    }
+
+    private inner class PageAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
+        override fun getItemCount() = shown.size
+        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RecyclerView.ViewHolder =
+            object : RecyclerView.ViewHolder(SystemPage(this@LibraryActivity)) {}
+        override fun onBindViewHolder(h: RecyclerView.ViewHolder, pos: Int) {
+            val p = shown[pos]
+            val page = h.itemView as SystemPage
+            page.bind(p, pos, shown.size, Local.recent(this@LibraryActivity).isNotEmpty(), base, token)
+            page.setOnClickListener { openPlatform(p) }
+            page.setOnLongClickListener { confirmHide(p); true }
         }
     }
 

@@ -353,11 +353,11 @@ object Img {
     }
 
     /** Geeft het plaatje aan de terugroepfunctie (meteen als het in het geheugen staat, anders na het ophalen). */
-    fun bitmap(url: String?, base: String, token: String?, done: (Bitmap?) -> Unit) {
+    fun bitmap(url: String?, base: String, token: String?, maxPx: Int = 1200, done: (Bitmap?) -> Unit) {
         if (url == null) { done(null); return }
         cache.get(url)?.let { done(it); return }
         pool.execute {
-            val bmp = fetch(url, base, token, 1200)
+            val bmp = fetch(url, base, token, maxPx)
             main.post {
                 if (bmp != null) cache.put(url, bmp)
                 done(bmp)

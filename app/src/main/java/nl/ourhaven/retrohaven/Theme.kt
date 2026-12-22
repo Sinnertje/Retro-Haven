@@ -60,6 +60,7 @@ object C {
     var ON_CARD_MUTED = Color.parseColor("#A09DB8")
     var FANTASY = false
     var FRAME = false                               // gouden lijst om hoesjes en tegels
+    var PICTURES = false                            // systemen als schermvullende platen
 }
 
 private class Palette(
@@ -126,6 +127,16 @@ object Themes {
             Color.argb(230, 201, 154, 60),
             scan = false, pixel = false, gb = false, light = false, mono = false,
             onCard = Color.parseColor("#3B2A14"), onCardMuted = Color.parseColor("#6B5632"), fantasy = true, serif = true
+        ),
+        Palette(
+            "pictures", "Console Pictures", R.style.Theme_RetroHaven,
+            Color.parseColor("#101014"), Color.parseColor("#1D1D24"), Color.WHITE, Color.parseColor("#A6A6B2"),
+            Color.parseColor("#FFFFFF"), Color.parseColor("#F2B84B"), Color.parseColor("#FF8A80"),
+            intArrayOf(Color.parseColor("#C6403F"), Color.parseColor("#1F6FC0"), Color.parseColor("#D97B2B"),
+                Color.parseColor("#2F9A6A"), Color.parseColor("#5A5FB8")),
+            Color.parseColor("#08080B"), Color.argb(45, 255, 255, 255), Color.argb(120, 255, 255, 255),
+            Color.WHITE, Color.BLACK, Color.argb(150, 0, 0, 0), 1f, 0, Color.TRANSPARENT,
+            scan = false, pixel = false, gb = false, light = false, mono = false
         )
     )
 
@@ -180,6 +191,7 @@ object Themes {
         C.SCAN = p.scan; C.PIXEL = p.pixel; C.GB = p.gb; C.LIGHT = p.light
         C.BODY = if (p.mono) Typeface.MONOSPACE else if (p.serif) Typeface.SERIF else Typeface.DEFAULT
         C.ON_CARD = p.onCard; C.ON_CARD_MUTED = p.onCardMuted; C.FANTASY = p.fantasy; C.FRAME = p.fantasy
+        C.PICTURES = p.id == "pictures"
     }
 
     /** Aanroepen voor super.onCreate(): kiest de stijl van het thema en laadt de kleuren. */
