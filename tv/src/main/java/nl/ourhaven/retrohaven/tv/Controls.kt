@@ -1,6 +1,7 @@
 package nl.ourhaven.retrohaven.tv
 
 import android.content.Context
+import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
@@ -10,7 +11,7 @@ import android.view.View
 import kotlin.math.min
 
 /**
- * Tekening van een controller met bij elke knop wat hij doet in het spel.
+ * Foto van de controller (8BitDo Ultimate 2) met bij elke knop wat hij doet in het spel.
  * De plek is die op je controller (nummers van de RetroPad, zie Pad); de tekst hoort bij het systeem.
  */
 class Controls(c: Context) : View(c) {
@@ -20,6 +21,8 @@ class Controls(c: Context) : View(c) {
     private var rightStick = ""
     private var combo = ""
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val smooth = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    private val photo = BitmapFactory.decodeResource(resources, R.drawable.pad_ultimate)
 
     /** system is de naam die de speler zelf gebruikt (getCore(true)), slug die van RomM. */
     fun set(system: String, slug: String, comboName: String) {
@@ -66,79 +69,90 @@ class Controls(c: Context) : View(c) {
     }
 
     override fun onDraw(canvas: Canvas) {
-        canvas.drawColor(Color.argb(235, 0, 0, 0))
+        canvas.drawColor(Color.argb(242, 0, 0, 0))
         // Getekend op een vel van 640 x 360, daarna passend gemaakt.
         val s = min(width / 640f, height / 360f)
         canvas.translate((width - 640 * s) / 2, (height - 360 * s) / 2)
         canvas.scale(s, s)
 
-        text(canvas, title, 320f, 30f, 20f, Tv.TEXT)
-        box(canvas, 140f, 92f, 500f, 300f, 70f, Tv.CARD)
+        text(canvas, title, 320f, 26f, 19f, Tv.TEXT)
+        canvas.drawBitmap(photo, null, RectF(170f, 62f, 470f, 272f), smooth)
 
-        shoulder(canvas, 12, 170f, 46f)
-        shoulder(canvas, 10, 170f, 72f)
-        shoulder(canvas, 13, 390f, 46f)
-        shoulder(canvas, 11, 390f, 72f)
+        // Knoppen aan de zijkanten: punt op de foto (in pixels van de uitsnede) en de regel waar de tekst staat.
+        side(canvas, 12, "L2", 157f, 11f, 76f, true)
+        side(canvas, 10, "L1", 107f, 48f, 112f, true)
+        side(canvas, 13, "R2", 717f, 11f, 76f, false)
+        side(canvas, 11, "R1", 767f, 48f, 112f, false)
 
-        // Kruis
-        box(canvas, 201f, 124f, 229f, 208f, 6f, Tv.BUTTON)
-        box(canvas, 173f, 152f, 257f, 180f, 6f, Tv.BUTTON)
-        text(canvas, "Move", 215f, 226f, 12f, Tv.MUTED)
+        // Select en Start staan erboven.
+        top(canvas, 2, "\u2212", 323f, 96f, 236f)
+        top(canvas, 3, "+", 551f, 96f, 404f)
 
-        face(canvas, 9, 425f, 122f)
-        face(canvas, 1, 385f, 162f)
-        face(canvas, 8, 465f, 162f)
-        face(canvas, 0, 425f, 202f)
+        stick(canvas, 14, leftStick, "Left stick", 187f, 170f, 160f, true)
+        line(canvas, 315f, 311f, 156f, 226f)
+        label(canvas, "D-pad", "Move", 226f, true)
+        stick(canvas, 15, rightStick, "Right stick", 560f, 311f, 256f, false)
 
-        small(canvas, 2, 292f, 150f)
-        small(canvas, 3, 348f, 150f)
+        // De vier knoppen rechts, met de letters en kleuren van de controller.
+        line(canvas, 690f, 171f, 482f, 152f)
+        face(canvas, 9, "Y", Color.rgb(240, 205, 60), 152f)
+        face(canvas, 1, "X", Color.rgb(70, 180, 240), 172f)
+        face(canvas, 8, "B", Color.rgb(235, 80, 80), 192f)
+        face(canvas, 0, "A", Color.rgb(90, 210, 110), 212f)
 
-        stick(canvas, 14, leftStick, 268f, 248f)
-        stick(canvas, 15, rightStick, 372f, 248f)
-
-        text(canvas, "Menu: $combo", 320f, 324f, 13f, Tv.ACCENT)
-        text(canvas, "Press any button to close", 320f, 346f, 12f, Tv.MUTED)
+        text(canvas, "Menu: $combo", 320f, 318f, 13f, Tv.ACCENT)
+        text(canvas, "Press any button to close", 320f, 342f, 12f, Tv.MUTED)
     }
 
-    private fun box(canvas: Canvas, l: Float, t: Float, r: Float, b: Float, radius: Float, color: Int) {
-        paint.color = color
-        canvas.drawRoundRect(RectF(l, t, r, b), radius, radius, paint)
-    }
-
-    private fun text(canvas: Canvas, value: String, x: Float, y: Float, size: Float, color: Int) {
+    private fun text(canvas: Canvas, value: String, x: Float, y: Float, size: Float, color: Int, align: Paint.Align = Paint.Align.CENTER) {
         paint.color = color
         paint.textSize = size
-        paint.textAlign = Paint.Align.CENTER
+        paint.textAlign = align
         paint.typeface = Typeface.DEFAULT_BOLD
         canvas.drawText(value, x, y, paint)
     }
 
-    private fun shoulder(canvas: Canvas, index: Int, x: Float, y: Float) {
-        val label = keys[index]
-        box(canvas, x, y, x + 80f, y + 22f, 8f, if (label == null) Tv.PANEL else Tv.BUTTON)
-        text(canvas, label ?: "-", x + 40f, y + 16f, 13f, if (label == null) Tv.MUTED else Tv.TEXT)
+    /** Lijn van een punt op de foto naar de tekst. */
+    private fun line(canvas: Canvas, px: Float, py: Float, x: Float, y: Float) {
+        val fx = 170f + px * 300f / 874f
+        val fy = 62f + py * 210f / 612f
+        paint.color = Color.argb(150, 255, 255, 255)
+        paint.strokeWidth = 1f
+        canvas.drawLine(fx, fy, x, y, paint)
+        canvas.drawCircle(fx, fy, 2.5f, paint)
     }
 
-    private fun face(canvas: Canvas, index: Int, x: Float, y: Float) {
-        val label = keys[index]
-        paint.color = if (label == null) Tv.PANEL else Color.WHITE
-        canvas.drawCircle(x, y, 21f, paint)
-        if (label != null) {
-            val size = if (label.length > 2) 13f else 20f
-            text(canvas, label, x, y + size * 0.36f, size, Color.BLACK)
-        }
+    /** Naam van de knop (klein) met eronder wat hij doet. */
+    private fun label(canvas: Canvas, button: String, action: String, y: Float, left: Boolean) {
+        val x = if (left) 150f else 490f
+        val align = if (left) Paint.Align.RIGHT else Paint.Align.LEFT
+        text(canvas, button, x, y - 3f, 10f, Tv.MUTED, align)
+        text(canvas, action, x, y + 11f, 13f, Tv.TEXT, align)
     }
 
-    private fun small(canvas: Canvas, index: Int, x: Float, y: Float) {
-        box(canvas, x - 18f, y - 8f, x + 18f, y + 8f, 8f, Tv.BUTTON)
-        text(canvas, keys[index] ?: "-", x, y + 25f, 12f, if (keys[index] == null) Tv.MUTED else Tv.TEXT)
+    private fun side(canvas: Canvas, index: Int, button: String, px: Float, py: Float, y: Float, left: Boolean) {
+        val action = keys[index] ?: return
+        line(canvas, px, py, if (left) 156f else 484f, y)
+        label(canvas, button, action, y, left)
     }
 
-    private fun stick(canvas: Canvas, index: Int, move: String, x: Float, y: Float) {
-        paint.color = Tv.BUTTON
-        canvas.drawCircle(x, y, 27f, paint)
-        text(canvas, move.ifEmpty { "-" }, x, y + 5f, 13f, if (move.isEmpty()) Tv.MUTED else Tv.TEXT)
-        val press = keys[index]
-        if (press != null) text(canvas, "press: $press", x, y + 42f, 11f, Tv.MUTED)
+    private fun top(canvas: Canvas, index: Int, button: String, px: Float, py: Float, x: Float) {
+        val action = keys[index] ?: return
+        line(canvas, px, py, x, 58f)
+        text(canvas, "$button  $action", x, 52f, 13f, Tv.TEXT)
+    }
+
+    private fun stick(canvas: Canvas, index: Int, move: String, button: String, px: Float, py: Float, y: Float, left: Boolean) {
+        val press = keys[index]?.let { "press: $it" }
+        val action = listOfNotNull(move.ifEmpty { null }, press).joinToString("  -  ")
+        if (action.isEmpty()) return
+        line(canvas, px, py, if (left) 156f else 484f, y)
+        label(canvas, button, action, y, left)
+    }
+
+    private fun face(canvas: Canvas, index: Int, letter: String, color: Int, y: Float) {
+        val action = keys[index]
+        text(canvas, letter, 490f, y + 5f, 15f, color, Paint.Align.LEFT)
+        text(canvas, action ?: "-", 508f, y + 5f, 13f, if (action == null) Tv.MUTED else Tv.TEXT, Paint.Align.LEFT)
     }
 }
