@@ -33,6 +33,8 @@ class GridActivity : AppCompatActivity() {
     private lateinit var grid: RecyclerView
     private lateinit var empty: android.widget.TextView
     private val adapter = Games()
+    /** Consolenamen per systeem, alleen nodig in zoekresultaten en favorieten. */
+    private var consoles: Map<Int, String> = emptyMap()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -62,11 +64,25 @@ class GridActivity : AppCompatActivity() {
 
         val pid = intent.getIntExtra("pid", -1)
         val name = intent.getStringExtra("name").orEmpty()
+        if (pid < 0) loadConsoles()
         when {
             intent.getBooleanExtra("search", false) -> askSearch()
             intent.getBooleanExtra("favorites", false) -> showLocal("Favorites") { Local.favorites(this) }
             pid >= 0 -> show(name, pid, "")
             else -> show("All games", null, "")
+        }
+    }
+
+    private fun loadConsoles() {
+        val base = Store.base(this)
+        val token = Store.token(this) ?: return
+        io.execute {
+            val list = try { Api.platforms(base, token) } catch (e: Exception) { return@execute }
+            main.post {
+                if (isFinishing) return@post
+                consoles = list.associate { it.id to it.name }
+                adapter.notifyDataSetChanged()
+            }
         }
     }
 
@@ -159,7 +175,7 @@ class GridActivity : AppCompatActivity() {
 
         override fun onBindViewHolder(holder: Holder, position: Int) {
             val g = games[position]
-            holder.tile.bind(g)
+            holder.tile.bind(g, consoles[g.platformId].orEmpty())
             holder.tile.setOnClickListener { openGame(g) }
             holder.tile.favoriteOnY({ g }) { local?.let { showLocal(heading.text.toString(), it) } }
             if (position > games.size - 15) grid.post { more() }

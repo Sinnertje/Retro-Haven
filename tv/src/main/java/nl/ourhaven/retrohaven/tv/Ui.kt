@@ -141,6 +141,7 @@ fun View.favoriteOnY(game: () -> Game?, after: () -> Unit = {}) {
 class Tile(c: Context, width: Int, height: Int) : LinearLayout(c) {
     private val image = ImageView(c)
     private val title = c.label("", 12f, Tv.MUTED)
+    private val console = c.label("", 10f, Tv.ACCENT)
 
     init {
         orientation = VERTICAL
@@ -160,15 +161,23 @@ class Tile(c: Context, width: Int, height: Int) : LinearLayout(c) {
         title.setPadding(c.dp(5), 0, c.dp(5), c.dp(3))
         title.ellipsize = android.text.TextUtils.TruncateAt.END
         addView(title, LayoutParams(width, -2).apply { topMargin = c.dp(4) })
+        console.maxLines = 1
+        console.ellipsize = android.text.TextUtils.TruncateAt.END
+        console.setPadding(c.dp(5), 0, c.dp(5), c.dp(3))
+        console.visibility = View.GONE
+        addView(console, LayoutParams(width, -2))
         tvFocus(1.08f)
     }
 
     var game: Game? = null
         private set
 
-    fun bind(g: Game) {
+    /** system is de naam van de console; leeg verbergt de regel. */
+    fun bind(g: Game, system: String = "") {
         game = g
         title.text = g.name
+        console.text = system
+        console.visibility = if (system.isEmpty()) View.GONE else View.VISIBLE
         Img.load(image, g.coverUrl, Store.base(context), Store.token(context))
     }
 }
