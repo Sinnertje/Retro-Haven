@@ -92,6 +92,28 @@ object Api {
 
     private fun JSONTokener(text: String): Any? = org.json.JSONTokener(text).nextValue()
 
+    /** Volgorde van de systemen: eerst arcade, dan de spelcomputers en daarna de handhelds, per merk van oud naar nieuw. */
+    private val order = listOf(
+        "arcade", "mame", "fbneo",
+        // spelcomputers: Nintendo, Sega, Sony, Atari, SNK, NEC, overig
+        "famicom", "nes", "fds", "sfam", "snes", "n64", "ngc", "gc", "wii",
+        "sg1000", "sms", "genesis", "segacd", "sega32", "saturn", "dc",
+        "psx", "ps2",
+        "atari2600", "atari5200", "atari7800", "jaguar",
+        "neogeomvs", "neogeoaes", "neo-geo-cd",
+        "tg16", "turbografx-cd",
+        "colecovision", "philips-cd-i", "3do",
+        // handhelds
+        "gb", "gbc", "gba", "virtualboy", "nds", "3ds",
+        "gamegear",
+        "psp",
+        "lynx",
+        "neo-geo-pocket", "neo-geo-pocket-color",
+        "wonderswan", "wonderswan-color"
+    )
+
+    private fun rank(slug: String): Int = order.indexOf(slug).let { if (it < 0) order.size else it }
+
     fun platforms(base: String, token: String): List<Platform> {
         val arr = JSONArray(request(base, "/api/platforms", token))
         val out = ArrayList<Platform>()
@@ -103,7 +125,7 @@ object Api {
             val slug = o.optString("slug", "").let { if (it == "null") "" else it }
             if (count > 0) out.add(Platform(o.getInt("id"), name, count, slug))
         }
-        return out.sortedBy { it.name.lowercase() }
+        return out.sortedWith(compareBy<Platform> { rank(it.slug) }.thenBy { it.name.lowercase() })
     }
 
     /** Geeft een stuk van de games van een systeem of collectie (of van alles als beide leeg zijn), het totaal en de letter-index. */
@@ -225,7 +247,7 @@ object Api {
             if (cover == null) cover = coverOf(base, o)
             out.add(GameCollection(o.getInt("id"), name, count, cover))
         }
-        return out.sortedBy { it.name.lowercase() }
+        return out.sortedWith(compareBy<Platform> { rank(it.slug) }.thenBy { it.name.lowercase() })
     }
 
     private fun strList(v: Any?): List<String> = when (v) {
