@@ -83,10 +83,16 @@ class ContinuePage(
         if (bold) typeface = Typeface.DEFAULT_BOLD
     }
 
-    private fun cover(g: Game) = ImageView(context).apply {
+    private fun cover(g: Game, large: Boolean = true) = ImageView(context).apply {
         scaleType = ImageView.ScaleType.CENTER_CROP
         roundClip(context.dp(16).toFloat())
-        Img.load(this, g.coverUrl, base, token)
+        // Grote hoezen halen de grote versie van RomM; ontbreekt die, dan de kleine.
+        val small = g.coverUrl
+        val big = small?.replace("/cover/small.", "/cover/big.")
+        if (large && big != small) {
+            setImageDrawable(Img.placeholder?.invoke())
+            Img.bitmap(big, base, token) { bmp -> if (bmp != null) setImageBitmap(bmp) else Img.load(this, small, base, token) }
+        } else Img.load(this, small, base, token)
         setOnClickListener { open(g, this) }
         setOnLongClickListener { menu(g); true }
     }
@@ -125,7 +131,7 @@ class ContinuePage(
         val rest = items.drop(1).take(10)
         if (rest.isEmpty()) return
         val row = LinearLayout(context).apply { setPadding(context.dp(16), 0, context.dp(6), 0) }
-        for (other in rest) row.addView(cover(other), LayoutParams(context.dp(92), context.dp(124)).apply { marginEnd = context.dp(10) })
+        for (other in rest) row.addView(cover(other, false), LayoutParams(context.dp(92), context.dp(124)).apply { marginEnd = context.dp(10) })
         addView(HorizontalScrollView(context).apply {
             isHorizontalScrollBarEnabled = false
             addView(row)
