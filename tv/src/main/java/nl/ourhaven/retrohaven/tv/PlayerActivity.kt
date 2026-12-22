@@ -172,6 +172,9 @@ class PlayerActivity : AppCompatActivity() {
                         c.setRequestProperty(k, v)
                     }
                     c.setRequestProperty("Authorization", "Bearer $token")
+                    // Grote bestanden niet ingepakt ophalen, dan weten we de grootte.
+                    val big = (u.path ?: "").let { it.contains("/content") || it.contains("/cores/") }
+                    if (big) c.setRequestProperty("Accept-Encoding", "identity")
                     val code = c.responseCode
                     if (code in 300..399) return null
                     val path = u.path ?: ""
@@ -179,8 +182,9 @@ class PlayerActivity : AppCompatActivity() {
                     val stream = if (code < 400) c.inputStream else (c.errorStream ?: return null)
                     val ct = c.contentType ?: "application/octet-stream"
                     val enc = Regex("charset=([^;]+)", RegexOption.IGNORE_CASE).find(ct)?.groupValues?.get(1)?.trim()
-                    val skip = setOf("content-type", "content-encoding", "content-length", "transfer-encoding", "set-cookie")
+                    val skip = setOf("content-type", "content-encoding", "transfer-encoding", "set-cookie")
                     val headers = HashMap<String, String>()
+                    // De speler bewaart een game alleen op het apparaat als hij de grootte (Content-Length) ziet.
                     for ((k, v) in c.headerFields) {
                         if (k == null || v == null || k.lowercase() in skip) continue
                         headers[k] = v.joinToString(",")
