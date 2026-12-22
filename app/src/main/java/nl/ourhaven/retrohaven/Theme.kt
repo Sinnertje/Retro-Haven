@@ -228,11 +228,11 @@ object Themes {
         }
     }
 
-    /** Verbergt de statusbalk; met een veeg van boven komt hij even terug. */
+    /** Verbergt de statusbalk en de veegbalk onderin; met een veeg vanaf de rand komen ze even terug. */
     fun hideStatus(window: Window) {
         val ctl = WindowInsetsControllerCompat(window, window.decorView)
         ctl.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-        ctl.hide(WindowInsetsCompat.Type.statusBars())
+        ctl.hide(WindowInsetsCompat.Type.systemBars())
     }
 }
 
