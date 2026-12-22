@@ -18,7 +18,7 @@ import java.net.URL
 import java.util.concurrent.Executors
 
 /**
- * Kort filmpje van de game, zonder geluid. Eerst staat er een screenshot; na twee tellen start het filmpje.
+ * Kort filmpje van de game, zonder geluid. Eerst staat er een screenshot; na een tel start het filmpje.
  * Er staat altijd maar een filmpje in de tijdelijke opslag.
  */
 class Preview(c: Context, private val url: String, private val base: String, private val token: String, still: String?) :
@@ -51,7 +51,7 @@ class Preview(c: Context, private val url: String, private val base: String, pri
     fun start() {
         wanted = true
         main.removeCallbacks(begin)
-        main.postDelayed(begin, 2000)
+        main.postDelayed(begin, 1000)
     }
 
     fun stop() {
