@@ -1443,7 +1443,7 @@ class LibraryActivity : AppCompatActivity() {
     private fun loadPlatforms() {
         io.execute {
             try {
-                val list = Api.platforms(base, token)
+                val list = Api.platforms(base, token, handheldsFirst = true)
                 main.post {
                     platforms.clear()
                     platforms.addAll(list)

@@ -118,7 +118,13 @@ object Api {
 
     private fun rank(slug: String): Int = order.indexOf(slug).let { if (it < 0) order.size else it }
 
-    fun platforms(base: String, token: String): List<Platform> {
+    /** Met handheldsFirst komen de handhelds (vanaf de Game Boy in de lijst) vóór de spelcomputers; onbekende blijven achteraan. */
+    private fun rank(slug: String, handheldsFirst: Boolean): Int {
+        val r = rank(slug)
+        return if (handheldsFirst && r >= order.indexOf("gb") && r < order.size) r - order.size else r
+    }
+
+    fun platforms(base: String, token: String, handheldsFirst: Boolean = false): List<Platform> {
         val arr = JSONArray(request(base, "/api/platforms", token))
         val out = ArrayList<Platform>()
         for (i in 0 until arr.length()) {
@@ -129,7 +135,7 @@ object Api {
             val slug = o.optString("slug", "").let { if (it == "null") "" else it }
             if (count > 0) out.add(Platform(o.getInt("id"), name, count, slug))
         }
-        return out.sortedWith(compareBy<Platform> { rank(it.slug) }.thenBy { it.name.lowercase() })
+        return out.sortedWith(compareBy<Platform> { rank(it.slug, handheldsFirst) }.thenBy { it.name.lowercase() })
     }
 
     /** Geeft een stuk van de games van een systeem of collectie (of van alles als beide leeg zijn), het totaal en de letter-index. */
