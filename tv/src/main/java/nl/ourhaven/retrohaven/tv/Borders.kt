@@ -39,7 +39,7 @@ class Borders(context: Context, private val style: Int) : View(context) {
 
     /** Laat de knoppen op het plaatje meebewegen. Tekent alleen als er aan het plaatje iets verandert. */
     fun press(now: Set<Int>) {
-        val sprites = art?.frame?.sprites
+        val sprites = art?.shown
         val changed = sprites != null && sprites.any { it.down(pressed) != it.down(now) }
         pressed = now
         if (changed) invalidate()
@@ -61,7 +61,7 @@ class Borders(context: Context, private val style: Int) : View(context) {
         paint.color = Color.WHITE
         dst.set(0f, 0f, w, h)
         canvas.drawBitmap(art.background, null, dst, paint)
-        for (s in art.frame.sprites) {
+        for (s in art.shown) {
             if (s.down(pressed)) continue
             val bmp = art.sprites[s.file] ?: continue
             dst.set((s.x - s.hw) * w, (s.y - s.hh) * h, (s.x + s.hw) * w, (s.y + s.hh) * h)
@@ -82,6 +82,8 @@ class Borders(context: Context, private val style: Int) : View(context) {
             Settings.ARCADE -> cabinet(canvas)
             // Zolang het plaatje er niet is (of niet op de server staat): een eigen getekende handheld.
             Settings.HANDHELD_GB, Settings.HANDHELD_GBC -> handheld(canvas, Color.rgb(188, 186, 178), Color.rgb(140, 138, 132), Color.rgb(48, 46, 52), Color.rgb(150, 44, 86))
+            // Consolerand die nog niet geladen is: gewoon het kleurverloop.
+            in Settings.FIRST_FRAME until Settings.SCREENS.size -> gradient(canvas)
             Settings.HANDHELD_GBA -> handheld(canvas, Color.rgb(86, 74, 160), Color.rgb(58, 48, 116), Color.rgb(214, 212, 222), Color.rgb(214, 212, 222))
             else -> handheld(canvas, Color.rgb(34, 34, 40), Color.rgb(72, 72, 84), Color.rgb(92, 92, 104), Color.rgb(92, 92, 104))
         }

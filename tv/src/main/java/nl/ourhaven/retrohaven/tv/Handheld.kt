@@ -5,14 +5,15 @@ import android.graphics.RectF
 import nl.ourhaven.retrohaven.Img
 
 /**
- * Plaatjes van echte handhelds om het spelbeeld, met knoppen die meebewegen.
+ * Plaatjes van handhelds en consoles om het spelbeeld, waar mogelijk met knoppen die meebewegen.
  * De plaatjes komen van de eigen server (RomM-map resources/overlays/<naam>), ze zitten niet in de app.
  * Op de achtergrond staat elke knop ingedrukt; de losse knop ligt erbovenop en verdwijnt zolang je drukt.
- * De posities komen uit de RetroArch-overlays (gameboy advance: ÁlvaroMG en AndersonCGW; de rest: andersonlino).
+ * De posities komen uit de RetroArch-overlays (gameboy advance: ÁlvaroMG en AndersonCGW; andere handhelds: andersonlino; NES, SNES en Mega Drive: fercho;
+ * arcade en Neo Geo: Nosh; Atari 2600: Mr. RetroLust).
  */
 object Handheld {
     /** [x],[y] is het midden en [hw],[hh] de halve maat, als deel van het hele plaatje. */
-    class Sprite(val file: String, val x: Float, val y: Float, val hw: Float, val hh: Float, val buttons: IntArray, val all: Boolean = false) {
+    class Sprite(val file: String, val x: Float, val y: Float, val hw: Float, val hh: Float, val buttons: IntArray, val all: Boolean = false, val variant: Int = -1) {
         /** Is deze knop nu ingedrukt? Een schuine pijl pas als beide richtingen ingedrukt zijn. */
         fun down(pressed: Set<Int>) = if (all) buttons.all { it in pressed } else buttons.any { it in pressed }
     }
@@ -21,7 +22,10 @@ object Handheld {
     class Frame(val id: String, val colors: List<String>, val screen: RectF, val sprites: List<Sprite>)
 
     /** Wat er van een handheld geladen is. */
-    class Art(val frame: Frame, val background: Bitmap, val sprites: Map<String, Bitmap>)
+    class Art(val frame: Frame, val background: Bitmap, val sprites: Map<String, Bitmap>, variant: Int) {
+        /** De losse knoppen die bij de gekozen kleur of uitvoering horen. */
+        val shown = frame.sprites.filter { it.variant < 0 || it.variant == variant }
+    }
 
     /** Dezelfde volgorde als de handhelds in [Settings.SCREENS]. */
     val FRAMES = listOf(
@@ -116,6 +120,115 @@ object Handheld {
             "lynx", listOf("Standard"), RectF(0.2911f, 0.2639f, 0.7089f, 0.737f),
             listOf(),
         ),
+        // Vanaf hier: randen voor de consoles die geen handheld zijn.
+        Frame(
+            "nes", listOf("Light", "Dark"), RectF(0.125f, 0f, 0.875f, 1f),
+            listOf(
+                Sprite("0_BUTTON.png", 0.9164f, 0.7699f, 0.0206f, 0.0366f, intArrayOf(0), variant = 0),
+                Sprite("0_BUTTON.png", 0.9653f, 0.7699f, 0.0206f, 0.0366f, intArrayOf(8), variant = 0),
+                Sprite("SYSTEM.png", 0.9208f, 0.6315f, 0.0182f, 0.0167f, intArrayOf(2), variant = 0),
+                Sprite("SYSTEM.png", 0.96f, 0.6315f, 0.0182f, 0.0167f, intArrayOf(3), variant = 0),
+                Sprite("PAD_UP.png", 0.0596f, 0.6667f, 0.01697f, 0.0278f, intArrayOf(4), variant = 0),
+                Sprite("PAD_DOWN.png", 0.05963f, 0.7704f, 0.01697f, 0.0277f, intArrayOf(5), variant = 0),
+                Sprite("PAD_LEFT.png", 0.03025f, 0.719f, 0.0157f, 0.0292f, intArrayOf(6), variant = 0),
+                Sprite("PAD_RIGHT.png", 0.0891f, 0.719f, 0.0156f, 0.0292f, intArrayOf(7), variant = 0),
+                Sprite("1_BUTTON.png", 0.9164f, 0.7699f, 0.0206f, 0.0366f, intArrayOf(0), variant = 1),
+                Sprite("1_BUTTON.png", 0.9653f, 0.7699f, 0.0206f, 0.0366f, intArrayOf(8), variant = 1),
+                Sprite("SYSTEM.png", 0.9208f, 0.6315f, 0.0182f, 0.0167f, intArrayOf(2), variant = 1),
+                Sprite("SYSTEM.png", 0.96f, 0.6315f, 0.0182f, 0.0167f, intArrayOf(3), variant = 1),
+                Sprite("PAD_UP.png", 0.0596f, 0.6667f, 0.01697f, 0.0278f, intArrayOf(4), variant = 1),
+                Sprite("PAD_DOWN.png", 0.05963f, 0.7704f, 0.01697f, 0.0277f, intArrayOf(5), variant = 1),
+                Sprite("PAD_LEFT.png", 0.03025f, 0.719f, 0.0157f, 0.0292f, intArrayOf(6), variant = 1),
+                Sprite("PAD_RIGHT.png", 0.0891f, 0.719f, 0.0156f, 0.0292f, intArrayOf(7), variant = 1),
+            ),
+        ),
+        Frame(
+            "snes", listOf("Light", "Dark"), RectF(0.125f, 0f, 0.875f, 1f),
+            listOf(
+                Sprite("0_BUTTON_L.png", 0.06354f, 0.5956f, 0.04196f, 0.02815f, intArrayOf(10), variant = 0),
+                Sprite("0_BUTTON_R.png", 0.937f, 0.5956f, 0.04196f, 0.02815f, intArrayOf(11), variant = 0),
+                Sprite("0_PAD_UP.png", 0.06474f, 0.69403f, 0.01355f, 0.02164f, intArrayOf(4), variant = 0),
+                Sprite("0_PAD_DOWN.png", 0.0656f, 0.78997f, 0.014f, 0.0256f, intArrayOf(5), variant = 0),
+                Sprite("0_PAD_LEFT.png", 0.0377f, 0.745f, 0.0135f, 0.026f, intArrayOf(6), variant = 0),
+                Sprite("0_PAD_RIGHT.png", 0.09232f, 0.743f, 0.01235f, 0.027f, intArrayOf(7), variant = 0),
+                Sprite("0_BUTTON_SYS_DIAG.png", 0.042f, 0.8969f, 0.0155f, 0.02725f, intArrayOf(2), variant = 0),
+                Sprite("0_BUTTON_SYS_DIAG.png", 0.0883f, 0.8969f, 0.0155f, 0.02725f, intArrayOf(3), variant = 0),
+                Sprite("0_BUTTON_PAD_2.png", 0.906f, 0.743f, 0.0154f, 0.02735f, intArrayOf(1), variant = 0),
+                Sprite("0_BUTTON_PAD_2.png", 0.93725f, 0.68748f, 0.0154f, 0.02735f, intArrayOf(9), variant = 0),
+                Sprite("0_BUTTON_PAD_1.png", 0.9361f, 0.797f, 0.0153f, 0.02723f, intArrayOf(0), variant = 0),
+                Sprite("0_BUTTON_PAD_1.png", 0.9675f, 0.741f, 0.0153f, 0.02723f, intArrayOf(8), variant = 0),
+                Sprite("1_BUTTON_L.png", 0.06354f, 0.5956f, 0.04196f, 0.02815f, intArrayOf(10), variant = 1),
+                Sprite("1_BUTTON_R.png", 0.937f, 0.5956f, 0.04196f, 0.02815f, intArrayOf(11), variant = 1),
+                Sprite("1_PAD_UP.png", 0.06474f, 0.69403f, 0.01355f, 0.02164f, intArrayOf(4), variant = 1),
+                Sprite("1_PAD_DOWN.png", 0.0656f, 0.78997f, 0.014f, 0.0256f, intArrayOf(5), variant = 1),
+                Sprite("1_PAD_LEFT.png", 0.0377f, 0.745f, 0.0135f, 0.026f, intArrayOf(6), variant = 1),
+                Sprite("1_PAD_RIGHT.png", 0.09232f, 0.743f, 0.01235f, 0.027f, intArrayOf(7), variant = 1),
+                Sprite("1_BUTTON_SYS_DIAG.png", 0.042f, 0.8969f, 0.0155f, 0.02725f, intArrayOf(2), variant = 1),
+                Sprite("1_BUTTON_SYS_DIAG.png", 0.0883f, 0.8969f, 0.0155f, 0.02725f, intArrayOf(3), variant = 1),
+                Sprite("1_BUTTON_PAD_2.png", 0.906f, 0.743f, 0.0154f, 0.02735f, intArrayOf(1), variant = 1),
+                Sprite("1_BUTTON_PAD_2.png", 0.93725f, 0.68748f, 0.0154f, 0.02735f, intArrayOf(9), variant = 1),
+                Sprite("1_BUTTON_PAD_1.png", 0.9361f, 0.797f, 0.0153f, 0.02723f, intArrayOf(0), variant = 1),
+                Sprite("1_BUTTON_PAD_1.png", 0.9675f, 0.741f, 0.0153f, 0.02723f, intArrayOf(8), variant = 1),
+            ),
+        ),
+        Frame(
+            "md", listOf("3 buttons", "6 buttons"), RectF(0.125f, 0f, 0.875f, 1f),
+            listOf(
+                Sprite("pad_up.png", 0.0688367f, 0.854447f, 0.0235825f, 0.0298959f, intArrayOf(4), variant = 0),
+                Sprite("pad_down.png", 0.0690572f, 0.908361f, 0.0241755f, 0.0338905f, intArrayOf(5), variant = 0),
+                Sprite("pad_left.png", 0.0523872f, 0.881796f, 0.016966f, 0.0419466f, intArrayOf(6), variant = 0),
+                Sprite("pad_right.png", 0.0852862f, 0.884808f, 0.0165595f, 0.0414712f, intArrayOf(7), variant = 0),
+                Sprite("button_start.png", 0.9285f, 0.7505f, 0.0231f, 0.018f, intArrayOf(3), variant = 0),
+                Sprite("button_a.png", 0.908299f, 0.929f, 0.0150415f, 0.0259638f, intArrayOf(1), variant = 0),
+                Sprite("button_b.png", 0.930228f, 0.8822f, 0.0150414f, 0.0259638f, intArrayOf(0), variant = 0),
+                Sprite("button_c.png", 0.952898f, 0.929f, 0.0150414f, 0.0259638f, intArrayOf(8), variant = 0),
+                Sprite("button_mode.png", 0.9287f, 0.806f, 0.0079f, 0.0143f, intArrayOf(2), variant = 0),
+                Sprite("pad_up.png", 0.0688367f, 0.854447f, 0.0235825f, 0.0298959f, intArrayOf(4), variant = 1),
+                Sprite("pad_down.png", 0.0690572f, 0.908361f, 0.0241755f, 0.0338905f, intArrayOf(5), variant = 1),
+                Sprite("pad_left.png", 0.0523872f, 0.881796f, 0.016966f, 0.0419466f, intArrayOf(6), variant = 1),
+                Sprite("pad_right.png", 0.0852862f, 0.884808f, 0.0165595f, 0.0414712f, intArrayOf(7), variant = 1),
+                Sprite("button_a.png", 0.8986f, 0.931f, 0.0148f, 0.0263f, intArrayOf(1), variant = 1),
+                Sprite("button_b.png", 0.9295f, 0.931f, 0.0148f, 0.0263f, intArrayOf(0), variant = 1),
+                Sprite("button_c.png", 0.9605f, 0.931f, 0.0148f, 0.0263f, intArrayOf(8), variant = 1),
+                Sprite("button_mode_6b.png", 0.9287f, 0.806f, 0.0079f, 0.0143f, intArrayOf(2), variant = 1),
+                Sprite("button_x.png", 0.9024f, 0.8805f, 0.0102f, 0.0185f, intArrayOf(10), variant = 1),
+                Sprite("button_y.png", 0.9295f, 0.8805f, 0.0102f, 0.0185f, intArrayOf(9), variant = 1),
+                Sprite("button_z.png", 0.9555f, 0.8805f, 0.0102f, 0.0185f, intArrayOf(11), variant = 1),
+                Sprite("button_start.png", 0.9285f, 0.7505f, 0.0232231f, 0.0177f, intArrayOf(3), variant = 1),
+            ),
+        ),
+        Frame(
+            "neogeo", listOf("Standard"), RectF(0.1854f, 0.0815f, 0.8146f, 0.9185f),
+            listOf(),
+        ),
+        Frame(
+            "arcade", listOf("Standard"), RectF(0.1401f, 0.0435f, 0.8578f, 0.9583f),
+            listOf(),
+        ),
+        Frame(
+            "atari2600", listOf("Standard"), RectF(0.1688f, 0.1167f, 0.687f, 0.8f),
+            listOf(),
+        ),
+        Frame(
+            "atari7800", listOf("Standard"), RectF(0.2198f, 0.1296f, 0.7771f, 0.8676f),
+            listOf(),
+        ),
+        Frame(
+            "coleco", listOf("Standard"), RectF(0.125f, 0.0009f, 0.8734f, 0.9981f),
+            listOf(),
+        ),
+        Frame(
+            "ws", listOf("Standard"), RectF(0.3203f, 0.1806f, 0.7661f, 0.6917f),
+            listOf(),
+        ),
+        Frame(
+            "wsc", listOf("Standard"), RectF(0.3198f, 0.1796f, 0.7667f, 0.6917f),
+            listOf(),
+        ),
+        Frame(
+            "sms", listOf("Standard"), RectF(0.1526f, 0.037f, 0.8474f, 0.963f),
+            listOf(),
+        ),
     )
 
     fun of(style: Int): Frame? = FRAMES.getOrNull(style - Settings.FIRST_HANDHELD)
@@ -123,15 +236,16 @@ object Handheld {
     /** Haalt achtergrond en knoppen op. Zonder achtergrond komt er niets; een knop die ontbreekt slaan we over. */
     fun load(frame: Frame, color: Int, base: String, token: String?, maxPx: Int, done: (Art) -> Unit) {
         val folder = "$base/assets/romm/resources/overlays/${frame.id}"
-        Img.bitmap("$folder/bg${color.coerceIn(0, frame.colors.size - 1) + 1}.png", base, token, maxPx) { background ->
+        val variant = color.coerceIn(0, frame.colors.size - 1)
+        Img.bitmap("$folder/bg${variant + 1}.png", base, token, maxPx) { background ->
             if (background == null) return@bitmap
-            val files = frame.sprites.map { it.file }.distinct()
+            val files = frame.sprites.filter { it.variant < 0 || it.variant == variant }.map { it.file }.distinct()
             val got = HashMap<String, Bitmap>()
             var left = files.size
-            if (left == 0) done(Art(frame, background, got))
+            if (left == 0) done(Art(frame, background, got, variant))
             for (file in files) Img.bitmap("$folder/$file", base, token, maxPx) {
                 if (it != null) got[file] = it
-                if (--left == 0) done(Art(frame, background, got))
+                if (--left == 0) done(Art(frame, background, got, variant))
             }
         }
     }

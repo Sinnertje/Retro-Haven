@@ -653,7 +653,7 @@ class PlayerActivity : AppCompatActivity() {
         if (w < 1f || h < 1f) return
         val opening = borders?.art?.frame?.screen
         if (screenStyle >= Settings.FIRST_HANDHELD && opening != null) {
-            // Het beeld precies in de opening van het handheld-plaatje.
+            // Het beeld precies in de opening van het plaatje.
             val high2 = minOf(opening.height() * high, opening.width() * wide / aspect)
             val wide2 = high2 * aspect
             val x = opening.centerX() * wide
@@ -665,7 +665,7 @@ class PlayerActivity : AppCompatActivity() {
             web.scaleX = high2 / h
             web.scaleY = high2 / h
             borders?.place(android.graphics.RectF(x - wide2 / 2, y - high2 / 2, x + wide2 / 2, y + high2 / 2))
-        } else if (screenStyle >= Settings.FIRST_HANDHELD) {
+        } else if (screenStyle in Settings.FIRST_HANDHELD until Settings.FIRST_FRAME) {
             // Het beeld iets kleiner en in het midden, zodat de handheld eromheen past.
             var high2 = high * 0.84f
             if (high2 * aspect > wide * 0.68f) high2 = wide * 0.68f / aspect
@@ -953,7 +953,7 @@ class PlayerActivity : AppCompatActivity() {
             row.value = if (fast) "On" else "Off"
         }.value = "Off"
         screenRow = add("screen", "Screen") { openScreens() }
-        colorRow = add("palette", "Handheld color") {
+        colorRow = add("palette", "Frame style") {
             Handheld.of(screenStyle)?.let { frame ->
                 val next = (Settings.frameColor(this, frame.id) + 1) % frame.colors.size
                 Settings.setFrameColor(this, frame.id, next)
@@ -1060,7 +1060,7 @@ class PlayerActivity : AppCompatActivity() {
         pause(false)
     }
 
-    private fun screenName(i: Int) = Settings.SCREENS[i].removePrefix("Border: ").removePrefix("Handheld: ").replaceFirstChar { it.uppercase() }
+    private fun screenName(i: Int) = Settings.shortName(i).replaceFirstChar { it.uppercase() }
 
     /** De plaatjes worden elke keer opnieuw gemaakt, met de hoes en console van deze game. */
     private fun openScreens() {

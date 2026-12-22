@@ -23,21 +23,31 @@ object Settings {
     const val HANDHELD_GB = 6
     const val HANDHELD_GBC = 7
     const val HANDHELD_GBA = 8
+    /** Vanaf hier: consoleranden. */
+    const val FIRST_FRAME = 13
     val SCREENS = arrayOf(
         "Original", "Stretch to fit", "Border: console color", "Border: console picture",
         "Border: game cover", "Border: arcade cabinet",
         "Handheld: Game Boy", "Handheld: Game Boy Color", "Handheld: Game Boy Advance",
         "Handheld: Game Gear", "Handheld: Neo Geo Pocket", "Handheld: Neo Geo Pocket Color",
         "Handheld: Atari Lynx",
+        "Frame: NES", "Frame: SNES", "Frame: Mega Drive", "Frame: Neo Geo", "Frame: Arcade",
+        "Frame: Atari 2600", "Frame: Atari 7800", "Frame: ColecoVision", "Frame: WonderSwan",
+        "Frame: WonderSwan Color", "Frame: Master System",
     )
-    /** Handheld-systemen krijgen vanzelf hun eigen handheld; de waarde is de plek in [SCREENS]. */
+    fun shortName(i: Int) = SCREENS[i].removePrefix("Border: ").removePrefix("Handheld: ").removePrefix("Frame: ")
+    /** Deze systemen krijgen vanzelf hun eigen handheld of rand; de waarde is de plek in [SCREENS]. */
     private val OWN = mapOf(
         "gb" to HANDHELD_GB, "gbc" to HANDHELD_GBC, "gba" to HANDHELD_GBA, "gamegear" to 9,
         "neo-geo-pocket" to 10, "neo-geo-pocket-color" to 11, "lynx" to 12,
+        "nes" to 13, "famicom" to 13, "snes" to 14, "sfam" to 14, "genesis" to 15, "segacd" to 15,
+        "neogeomvs" to 16, "neogeoaes" to 16, "arcade" to 17, "mame" to 17, "fbneo" to 17,
+        "atari2600" to 18, "atari7800" to 19, "colecovision" to 20, "wonderswan" to 21,
+        "wonderswan-color" to 22, "sms" to 23,
     )
 
     /**
-     * De schermkeuze voor dit systeem. Bij een handheld-systeem is dat zijn eigen handheld, tot je in het
+     * De schermkeuze voor dit systeem. Bij een systeem met een eigen plaatje is dat dat plaatje, tot je in het
      * pauzemenu iets anders kiest (dat onthouden we per systeem). De rest deelt één keuze.
      */
     fun screen(c: Context, slug: String = ""): Int {
@@ -79,7 +89,7 @@ object Settings {
             row.value = onOff(autoSave(a))
         }
         menu.row("moon", "Screensaver with videos", minutesText(screensaver(a))) { screensaverChoice(a, it) }
-        menu.row("screen", "Screen (non-handheld games)", SCREENS[screen(a)].removePrefix("Border: ").removePrefix("Handheld: ")) { screenChoice(a, it) }
+        menu.row("screen", "Screen (other games)", shortName(screen(a))) { screenChoice(a, it) }
         menu.line()
         menu.row("grid", "Show systems", "\u203A") { systems(a, platforms, changed) }
         menu.row("info", "Credits", "\u203A") { credits(a) }
@@ -87,12 +97,12 @@ object Settings {
     }
 
     private fun screenChoice(a: Activity, from: MenuRow) {
-        val menu = SideMenu(a, "Screen (non-handheld games)")
+        val menu = SideMenu(a, "Screen (other games)")
         val now = screen(a)
         for ((i, name) in SCREENS.withIndex()) {
             menu.row(if (i == now) "check" else "screen", name) {
                 setScreen(a, i)
-                from.value = name.removePrefix("Border: ").removePrefix("Handheld: ")
+                from.value = shortName(i)
                 menu.dismiss()
             }
         }
