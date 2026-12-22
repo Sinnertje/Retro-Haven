@@ -1177,6 +1177,7 @@ class LibraryActivity : AppCompatActivity() {
         placeHome()
         if (on) updateHomeColor() else {
             rootBox.setBackgroundColor(C.BG)
+            findViewById<View>(android.R.id.content).setBackgroundColor(C.BG)
             window.navigationBarColor = C.BAR
         }
     }
@@ -1197,9 +1198,12 @@ class LibraryActivity : AppCompatActivity() {
         val first = lm.findFirstVisibleItemPosition()
         val a = lm.findViewByPosition(first) as? SystemPage ?: return
         val b = lm.findViewByPosition(first + 1) as? SystemPage
-        val color = if (b == null || a.width == 0) a.color else blend(b.color, a.color, (-a.left / a.width.toFloat()).coerceIn(0f, 1f))
-        rootBox.setBackgroundColor(color)
-        window.navigationBarColor = color
+        val t = if (b == null || a.width == 0) 0f else (-a.left / a.width.toFloat()).coerceIn(0f, 1f)
+        fun mix(from: Int, to: Int?) = if (to == null) from else blend(to, from, t)
+        rootBox.setBackgroundColor(mix(a.color, b?.color))
+        // De strook bij de camera zit boven de inhoud en kleurt apart mee.
+        findViewById<View>(android.R.id.content).setBackgroundColor(mix(a.topColor, b?.topColor))
+        window.navigationBarColor = mix(a.bottomColor, b?.bottomColor)
     }
 
     /** Titelbalk kleiner maken als je omlaag scrolt, zodat er meer games in beeld zijn. */

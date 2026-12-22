@@ -28,6 +28,9 @@ class SystemPage(context: Context) : FrameLayout(context) {
     private var wanted = ""
     /** De achtergrondkleur van deze plaat. */
     var color = Color.BLACK
+    /** Kleur van de bovenste en onderste rand van de plaat, voor de stroken bij de camera en de veegbalk. */
+    var topColor = Color.BLACK
+    var bottomColor = Color.BLACK
         private set
     var onColor: (() -> Unit)? = null
 
@@ -70,6 +73,8 @@ class SystemPage(context: Context) : FrameLayout(context) {
 
     private fun paint(c: Int) {
         color = c
+        topColor = c
+        bottomColor = c
         setBackgroundColor(c)
         onColor?.invoke()
     }
@@ -94,6 +99,9 @@ class SystemPage(context: Context) : FrameLayout(context) {
             if (wanted != url || bmp == null) return@bitmap
             // De randen in dezelfde kleur als de plaat.
             paint(bmp.getPixel(2, bmp.height / 2))
+            topColor = bmp.getPixel(2, 2)
+            bottomColor = bmp.getPixel(2, bmp.height - 3)
+            onColor?.invoke()
             picture.setImageBitmap(bmp)
         }
     }
