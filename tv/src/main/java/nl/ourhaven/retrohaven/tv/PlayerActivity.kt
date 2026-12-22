@@ -22,7 +22,6 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
 import android.widget.LinearLayout
-import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
@@ -47,7 +46,7 @@ import kotlin.math.max
  */
 class PlayerActivity : AppCompatActivity() {
     private lateinit var web: WebView
-    private lateinit var loading: View
+    private lateinit var loading: Loading
     private lateinit var menu: View
     private lateinit var resume: View
     private val main = Handler(Looper.getMainLooper())
@@ -61,6 +60,10 @@ class PlayerActivity : AppCompatActivity() {
     private var fast = false
     private var quitting = false
     private var startedAt = 0L
+    private var lastState = ""
+    /** Grootte van het bestand dat nu binnenkomt (game, emulator of BIOS), 0 als de server die niet noemt. */
+    @Volatile
+    private var total = 0L
     private var tickStart = 0L
     private var game: Game? = null
     /** Systemen met een analoge stick; bij de rest werkt de stick als kruis. */
@@ -108,10 +111,8 @@ class PlayerActivity : AppCompatActivity() {
             isFocusable = false
         }
         root.addView(web, FrameLayout.LayoutParams(-1, -1))
-        loading = label("Loading $name...", 20f).apply {
-            gravity = Gravity.CENTER
-            setBackgroundColor(Tv.BG)
-        }
+        loading = Loading(this, name)
+        loading.cover(game?.coverUrl)
         root.addView(loading, FrameLayout.LayoutParams(-1, -1))
         menu = buildMenu()
         root.addView(menu, FrameLayout.LayoutParams(-1, -1))
@@ -173,6 +174,8 @@ class PlayerActivity : AppCompatActivity() {
                     c.setRequestProperty("Authorization", "Bearer $token")
                     val code = c.responseCode
                     if (code in 300..399) return null
+                    val path = u.path ?: ""
+                    if (code < 400 && (path.contains("/content") || path.contains("/cores/"))) total = c.contentLengthLong.coerceAtLeast(0L)
                     val stream = if (code < 400) c.inputStream else (c.errorStream ?: return null)
                     val ct = c.contentType ?: "application/octet-stream"
                     val enc = Regex("charset=([^;]+)", RegexOption.IGNORE_CASE).find(ct)?.groupValues?.get(1)?.trim()
@@ -224,6 +227,7 @@ class PlayerActivity : AppCompatActivity() {
                     val full = known.copy(coverUrl = found)
                     game = full
                     Local.addRecent(this, full)
+                    loading.cover(found)
                 }
                 analog = options?.slug?.lowercase() in setOf("n64", "psx", "ps", "psp", "ngc")
                 playScript = script
@@ -278,6 +282,7 @@ class PlayerActivity : AppCompatActivity() {
         if (!retried) {
             retried = true
             startedAt = System.currentTimeMillis()
+            loading.progress("Opening RomM", null)
             openPlayer()
             return
         }
@@ -300,7 +305,7 @@ class PlayerActivity : AppCompatActivity() {
                 200 -> "The pairing works, but RomM still asked to log in."
                 else -> "The server answered with error $code."
             }
-            main.post { (loading as TextView).text = "Couldn't open this game.\n$why\n\nPress Back." }
+            main.post { loading.fail(why) }
         }.start()
     }
 
@@ -334,12 +339,14 @@ class PlayerActivity : AppCompatActivity() {
         )
     }
 
-    /** Wacht tot het spel draait; dan verdwijnt het laadscherm. */
+    /** Wacht tot het spel draait en laat intussen zien hoe ver het is; dan verdwijnt het laadscherm. */
     private val watch = object : Runnable {
         override fun run() {
             if (running || failed || isFinishing) return
-            web.evaluateJavascript("(function(){var e=window.EJS_emulator;return !!(e && e.started);})()") { r ->
-                if (r == "true") {
+            web.evaluateJavascript(LOAD_STATE) { r ->
+                if (running || failed) return@evaluateJavascript
+                val state = try { JSONObject(r ?: "") } catch (e: Exception) { null }
+                if (state?.optBoolean("started") == true) {
                     running = true
                     loading.visibility = View.GONE
                     tickStart = System.currentTimeMillis()
@@ -347,12 +354,53 @@ class PlayerActivity : AppCompatActivity() {
                     web.evaluateJavascript(NO_WEB_GAMEPADS, null)
                     applyResume()
                 } else {
-                    // Na een minuut toch het scherm van RomM laten zien, met een eventuele foutmelding.
+                    if (state != null) showState(state)
+                    // Een minuut niets nieuws: toch het scherm van RomM laten zien, met een eventuele foutmelding.
                     if (System.currentTimeMillis() - startedAt > 60000) loading.visibility = View.GONE
-                    main.postDelayed(this, 700)
+                    main.postDelayed(this, 400)
                 }
             }
         }
+    }
+
+    /** Vertaalt de laadmelding van de speler naar een stap en een percentage. */
+    private fun showState(state: JSONObject) {
+        val key = state.optString("key")
+        val rest = state.optString("rest")
+        val error = state.optString("error")
+        if (error.isNotEmpty()) {
+            failed = true
+            loading.visibility = View.VISIBLE
+            loading.fail(error)
+            return
+        }
+        if (key + rest != lastState) {
+            lastState = key + rest
+            startedAt = System.currentTimeMillis()
+        }
+        if (key.isEmpty()) return
+        val what = when {
+            key.endsWith("Core") -> "emulator"
+            key.endsWith("BIOS") -> "BIOS"
+            key.endsWith("State") -> "save state"
+            key.endsWith("Patch") -> "patch"
+            else -> "game"
+        }
+        val unpack = key.startsWith("Decompress")
+        var percent = Regex("(\\d+)\\s*%").find(rest)?.groupValues?.get(1)?.toIntOrNull()?.coerceIn(0, 100)
+        var info = ""
+        val mb = Regex("([\\d.]+)\\s*MB").find(rest)?.groupValues?.get(1)?.toDoubleOrNull()
+        if (mb != null) {
+            val all = total / 1048576.0
+            if (all >= mb && all > 0) {
+                percent = (mb * 100 / all).toInt().coerceIn(0, 100)
+                info = "$percent%  -  ${mb.toInt()} of ${all.toInt()} MB"
+            } else {
+                info = "${mb.toInt()} MB"
+            }
+        }
+        if (percent == 100 && key == "Download Game Data") loading.progress("Starting game", null)
+        else loading.progress((if (unpack) "Unpacking " else "Downloading ") + what, percent, info)
     }
 
     private fun applyResume() {
@@ -604,6 +652,21 @@ class PlayerActivity : AppCompatActivity() {
     private companion object {
         /** De app geeft de knoppen zelf door; anders zou elke druk dubbel tellen. */
         const val NO_WEB_GAMEPADS = "try{navigator.getGamepads=function(){return [];};}catch(e){}"
+
+        /** Draait het spel al, en zo niet: welke laadmelding toont de speler (los van de taal). */
+        const val LOAD_STATE = """(function(){
+  var e = window.EJS_emulator;
+  if (!e) return {};
+  if (e.started) return {started: true};
+  var t = e.textElem ? (e.textElem.innerText || '') : '';
+  if (e.failedToStart) return {error: t || 'The emulator failed to start.'};
+  var keys = ['Download Game Core','Decompress Game Core','Download Game BIOS','Decompress Game BIOS','Download Game Data','Decompress Game Data','Download Game State','Download Game Patch','Decompress Game Patch','Download Game Parent','Decompress Game Parent'];
+  for (var i = 0; i < keys.length; i++) {
+    var l = e.localization(keys[i]);
+    if (t.indexOf(l) === 0) return {key: keys[i], rest: t.slice(l.length)};
+  }
+  return {};
+})()"""
 
         const val HIDE_TOUCH = "(function(){var s=document.createElement('style');s.textContent='.ejs_virtualGamepad_parent,.ejs_virtualGamepad_open,.ejs_menu_bar{display:none !important;}';document.head.appendChild(s);})();"
     }
