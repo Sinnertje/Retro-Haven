@@ -239,6 +239,9 @@ object Api {
     }
 
     /** Haalt de details van een game op (datum, spelers, leeftijd, makers, beschrijving...). Wat de server niet heeft blijft leeg. */
+    fun cover(base: String, token: String, romId: Int): String? =
+        coverOf(base, JSONObject(request(base, "/api/roms/$romId", token)))
+
     fun gameInfo(base: String, token: String, romId: Int): GameInfo {
         val o = JSONObject(request(base, "/api/roms/$romId", token))
         fun s(j: JSONObject, k: String): String = j.optString(k, "").let { if (it == "null") "" else it }

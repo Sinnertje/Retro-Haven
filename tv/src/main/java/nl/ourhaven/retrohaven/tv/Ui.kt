@@ -120,6 +120,7 @@ class Tile(c: Context, width: Int, height: Int) : LinearLayout(c) {
         frame.addView(image, FrameLayout.LayoutParams(-1, -1))
         addView(frame, LayoutParams(width, height))
         title.maxLines = 1
+        title.setPadding(c.dp(5), 0, c.dp(5), c.dp(3))
         title.ellipsize = android.text.TextUtils.TruncateAt.END
         addView(title, LayoutParams(width, -2).apply { topMargin = c.dp(4) })
         tvFocus(1.08f)

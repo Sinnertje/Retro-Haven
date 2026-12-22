@@ -12,7 +12,7 @@ android {
         minSdk = 26
         targetSdk = 34
         versionCode = (project.findProperty("buildNumber") as String?)?.toIntOrNull() ?: 1
-        versionName = "0.2.0"
+        versionName = "0.2.1"
     }
 
     // Code die de telefoon-app en de TV-app delen.

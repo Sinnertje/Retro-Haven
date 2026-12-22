@@ -29,6 +29,7 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import nl.ourhaven.retrohaven.Api
 import nl.ourhaven.retrohaven.Game
 import nl.ourhaven.retrohaven.Local
 import nl.ourhaven.retrohaven.Play
@@ -98,7 +99,7 @@ class PlayerActivity : AppCompatActivity() {
         this.token = token
         val pid = intent.getIntExtra("pid", -1)
         val old = (Local.recent(this) + Local.favorites(this)).firstOrNull { it.id == romId }
-        game = Game(romId, name, old?.coverUrl, pid)
+        game = Game(romId, name, intent.getStringExtra("cover") ?: old?.coverUrl, pid)
 
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         val root = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
@@ -202,6 +203,8 @@ class PlayerActivity : AppCompatActivity() {
         Thread {
             val core = intent.getStringExtra("stateCore")?.takeIf { it.isNotBlank() }
             val options = Play.load(base, token, romId)
+            // Eerder zonder hoes onthouden: haal hem alsnog op.
+            val found = if (game?.coverUrl == null) try { Api.cover(base, token, romId) } catch (e: Exception) { null } else null
             val script = options?.let { Play.script(this, romId, it, core) }
             resumeData = resumeUrl?.let { url ->
                 try {
@@ -216,6 +219,12 @@ class PlayerActivity : AppCompatActivity() {
             }
             main.post {
                 if (isFinishing) return@post
+                val known = game
+                if (found != null && known != null) {
+                    val full = known.copy(coverUrl = found)
+                    game = full
+                    Local.addRecent(this, full)
+                }
                 analog = options?.slug?.lowercase() in setOf("n64", "psx", "ps", "psp", "ngc")
                 playScript = script
                 startedAt = System.currentTimeMillis()

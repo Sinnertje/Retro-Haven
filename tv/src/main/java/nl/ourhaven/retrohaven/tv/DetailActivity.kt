@@ -83,7 +83,7 @@ class DetailActivity : AppCompatActivity() {
     private fun play(state: SaveItem?) {
         startActivity(
             Intent(this, PlayerActivity::class.java)
-                .putExtra("romId", game.id).putExtra("name", game.name).putExtra("pid", game.platformId)
+                .putExtra("romId", game.id).putExtra("name", game.name).putExtra("pid", game.platformId).putExtra("cover", game.coverUrl)
                 .putExtra("stateUrl", state?.url).putExtra("stateCore", state?.emulator)
         )
     }

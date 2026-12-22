@@ -158,7 +158,7 @@ class HomeActivity : AppCompatActivity() {
         val play = button("Play", true) {
             startActivity(
                 Intent(this, PlayerActivity::class.java)
-                    .putExtra("romId", g.id).putExtra("name", g.name).putExtra("pid", g.platformId)
+                    .putExtra("romId", g.id).putExtra("name", g.name).putExtra("pid", g.platformId).putExtra("cover", g.coverUrl)
             )
         }.margins(r = 12)
         buttons.addView(play)
