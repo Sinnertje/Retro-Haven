@@ -64,6 +64,9 @@ class PlayerActivity : AppCompatActivity() {
     /** Grootte van het bestand dat nu binnenkomt (game, emulator of BIOS), 0 als de server die niet noemt. */
     @Volatile
     private var total = 0L
+    /** Grootte van de game als die nu gedownload is, 0 als hij al op het apparaat stond. */
+    @Volatile
+    private var romSize = 0L
     private var tickStart = 0L
     private var game: Game? = null
     /** Systemen met een analoge stick; bij de rest werkt de stick als kruis. */
@@ -179,6 +182,7 @@ class PlayerActivity : AppCompatActivity() {
                     if (code in 300..399) return null
                     val path = u.path ?: ""
                     if (code < 400 && (path.contains("/content") || path.contains("/cores/"))) total = c.contentLengthLong.coerceAtLeast(0L)
+                    if (code < 400 && path.contains("/roms/") && path.contains("/content")) romSize = c.contentLengthLong.coerceAtLeast(0L)
                     val stream = if (code < 400) c.inputStream else (c.errorStream ?: return null)
                     val ct = c.contentType ?: "application/octet-stream"
                     val enc = Regex("charset=([^;]+)", RegexOption.IGNORE_CASE).find(ct)?.groupValues?.get(1)?.trim()
@@ -357,6 +361,7 @@ class PlayerActivity : AppCompatActivity() {
                     web.evaluateJavascript(HIDE_TOUCH, null)
                     web.evaluateJavascript(NO_WEB_GAMEPADS, null)
                     applyResume()
+                    main.postDelayed({ web.evaluateJavascript(Downloads.trimScript(romSize), null) }, 5000)
                 } else {
                     if (state != null) showState(state)
                     // Een minuut niets nieuws: toch het scherm van RomM laten zien, met een eventuele foutmelding.

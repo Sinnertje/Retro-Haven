@@ -195,6 +195,7 @@ class HomeActivity : AppCompatActivity() {
         tool("Search", R.drawable.ic_search) { grid(search = true) }
         tool("Systems", R.drawable.ic_systems) { grid() }
         tool("Controller", R.drawable.ic_pad) { startActivity(Intent(this, PadActivity::class.java)) }
+        tool("Storage", R.drawable.ic_storage) { Downloads.show(this) }
         tool("Update", R.drawable.ic_update) { Updater.check(this) }
         items.first().nextFocusUpId = items.first().id
         items.last().nextFocusDownId = items.last().id
