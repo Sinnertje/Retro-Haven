@@ -4,7 +4,7 @@ import android.content.Context
 import org.json.JSONArray
 import org.json.JSONObject
 
-/** Favorieten en laatst gespeeld staan op het toestel en lopen gelijk met RomM (zie FavSync); de rest blijft hier. */
+/** Favorieten, laatst gespeeld en status staan op het toestel en lopen gelijk met RomM (zie FavSync); de rest blijft hier. */
 object Local {
     private const val MAX_RECENT = 12
     /** Totaal onthouden; per systeem blijven er MAX_RECENT, zodat het ene systeem het andere niet verdringt. */
@@ -102,6 +102,8 @@ object Local {
             setPending(c, "fav_pending", emptyMap())
             write(c, "recent", emptyList())
             setPending(c, "recent_pending", emptyMap())
+            p(c).edit().remove("status").apply()
+            setPending(c, "status_pending", emptyMap())
         }
         p(c).edit().putString("fav_user", user).apply()
     }
@@ -327,11 +329,48 @@ object Local {
 
     fun statusOf(c: Context, id: Int): Int = readStatus(c).optJSONObject(id.toString())?.optInt("s", 0) ?: 0
 
-    fun setStatus(c: Context, g: Game, s: Int) {
-        val o = readStatus(c)
-        if (s == 0) o.remove(g.id.toString())
-        else o.put(g.id.toString(), JSONObject().put("id", g.id).put("name", g.name).put("cover", g.coverUrl ?: "").put("pid", g.platformId).put("s", s))
+    /** auto = door de app zelf gezet bij het spelen; dat overschrijft nooit een status die al op de server staat. */
+    fun setStatus(c: Context, g: Game, s: Int, auto: Boolean = false) {
+        synchronized(this) {
+            val o = readStatus(c)
+            if (s == 0) o.remove(g.id.toString()) else o.put(g.id.toString(), statusEntry(g, s))
+            p(c).edit().putString("status", o.toString()).apply()
+            queue(c, "status_pending", g.id, !auto)
+        }
+        FavSync.sync(c)
+    }
+
+    private fun statusEntry(g: Game, s: Int) =
+        JSONObject().put("id", g.id).put("name", g.name).put("cover", g.coverUrl ?: "").put("pid", g.platformId).put("s", s)
+
+    /** Te versturen statussen: game-id -> zelf gekozen (true) of automatisch (false). */
+    fun statusPending(c: Context): Map<Int, Boolean> = pending(c, "status_pending")
+
+    fun statusSent(c: Context, id: Int, status: Int): Unit = synchronized(this) {
+        // intussen weer veranderd? dan blijft hij in de wachtrij
+        if (statusOf(c, id) != status) return@synchronized
+        val m = pending(c, "status_pending")
+        m.remove(id)
+        setPending(c, "status_pending", m)
+    }
+
+    /** Eén keer: wat alleen op dit toestel stond gaat mee. "Playing" kan vanzelf gezet zijn, dus dat wint niet van de server. */
+    fun queueOldStatus(c: Context): Unit = synchronized(this) {
+        if (p(c).getBoolean("status_synced", false)) return@synchronized
+        for ((id, s) in statusMap(c)) if (id !in pending(c, "status_pending")) queue(c, "status_pending", id, s != 2)
+        p(c).edit().putBoolean("status_synced", true).apply()
+    }
+
+    /** Neemt de statussen van de server over. Geeft terug of er iets veranderde. */
+    fun mergeStatus(c: Context, remote: List<Pair<Game, Int>>): Boolean = synchronized(this) {
+        val waiting = pending(c, "status_pending")
+        val old = readStatus(c)
+        val before = statusMap(c)
+        val o = JSONObject()
+        for ((g, s) in remote) if (g.id !in waiting) o.put(g.id.toString(), statusEntry(g, s))
+        for (id in waiting.keys) old.optJSONObject(id.toString())?.let { o.put(id.toString(), it) }
         p(c).edit().putString("status", o.toString()).apply()
+        statusMap(c) != before
     }
 
     fun statusMap(c: Context): Map<Int, Int> {

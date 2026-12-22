@@ -204,7 +204,7 @@ class PlayerActivity : AppCompatActivity() {
         game = Game(romId, gameName, coverUrl, intent.getIntExtra("pid", -1))
         if (savedInstanceState == null) {
             Local.addRecent(this, Game(romId, gameName, coverUrl, intent.getIntExtra("pid", -1)))
-            if (Local.statusOf(this, romId) == 0) Local.setStatus(this, Game(romId, gameName, coverUrl, intent.getIntExtra("pid", -1)), 2)
+            if (Local.statusOf(this, romId) == 0) Local.setStatus(this, Game(romId, gameName, coverUrl, intent.getIntExtra("pid", -1)), 2, auto = true)
             ContinueWidget.refresh(this)
             Shortcuts.update(this)
         }

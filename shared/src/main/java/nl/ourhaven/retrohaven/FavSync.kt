@@ -6,7 +6,7 @@ import android.os.Looper
 import android.widget.Toast
 import java.util.concurrent.Executors
 
-/** Houdt favorieten en "laatst gespeeld" op dit toestel gelijk met RomM. Lukt het niet, dan volgt later een nieuwe poging. */
+/** Houdt favorieten, "laatst gespeeld" en status op dit toestel gelijk met RomM. Lukt het niet, dan volgt later een nieuwe poging. */
 object FavSync {
     private val io = Executors.newSingleThreadExecutor()
     private val main = Handler(Looper.getMainLooper())
@@ -23,7 +23,8 @@ object FavSync {
                 Local.setFavUser(c, "$base|$user")
                 val favorites = syncFavorites(c, base, token, user)
                 val recent = syncRecent(c, base, token)
-                if (favorites || recent) main.post(onChanged)
+                val status = syncStatus(c, base, token)
+                if (favorites || recent || status) main.post(onChanged)
             } catch (e: ApiException) {
                 if (e.code == 403 && !warned) {
                     warned = true
@@ -71,5 +72,19 @@ object FavSync {
             Local.recentSent(c, mapOf(id to played))
         }
         return Local.mergeRecent(c, Api.recentlyPlayed(base, token))
+    }
+
+    private fun syncStatus(c: Context, base: String, token: String): Boolean {
+        Local.queueOldStatus(c)
+        for ((id, chosen) in Local.statusPending(c)) {
+            val status = Local.statusOf(c, id)
+            try {
+                if (chosen || Api.status(base, token, id) == 0) Api.setStatus(base, token, id, status)
+            } catch (e: ApiException) {
+                if (e.code != 404) throw e
+            }
+            Local.statusSent(c, id, status)
+        }
+        return Local.mergeStatus(c, Api.statusGames(base, token))
     }
 }

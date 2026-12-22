@@ -345,6 +345,54 @@ object Api {
         request(base, "/api/roms/$romId/props?$flag=true", token, "PUT", "{}")
     }
 
+    /** 0 geen, 1 backlog, 2 playing, 3 finished; uit wat RomM per gebruiker bijhoudt. */
+    private fun statusFrom(u: JSONObject?): Int {
+        if (u == null) return 0
+        return when {
+            u.optString("status") in listOf("finished", "completed_100") -> 3
+            u.optBoolean("now_playing") -> 2
+            u.optBoolean("backlogged") -> 1
+            else -> 0
+        }
+    }
+
+    fun status(base: String, token: String, romId: Int): Int =
+        statusFrom(JSONObject(request(base, "/api/roms/$romId", token)).optJSONObject("rom_user"))
+
+    /** Alle games met een status bij deze gebruiker. */
+    fun statusGames(base: String, token: String): List<Pair<Game, Int>> {
+        val out = ArrayList<Pair<Game, Int>>()
+        var offset = 0
+        while (offset < 5000) {
+            val o = JSONObject(
+                request(
+                    base, "/api/roms?limit=500&offset=$offset&statuses=now_playing&statuses=backlogged&statuses=finished" +
+                        "&statuses=completed_100&statuses_logic=any&with_char_index=false&with_filter_values=false" +
+                        "&with_rom_id_index=false&with_total=false", token
+                )
+            )
+            val items = o.getJSONArray("items")
+            for (i in 0 until items.length()) {
+                val g = items.getJSONObject(i)
+                // alleen wat echt een status heeft, ook als de server het filter niet zou kennen
+                val s = statusFrom(g.optJSONObject("rom_user"))
+                if (s == 0) continue
+                val name = listOf("name", "fs_name_no_ext").map { g.optString(it, "") }
+                    .firstOrNull { it.isNotBlank() && it != "null" } ?: "?"
+                out.add(Game(g.getInt("id"), name, coverOf(base, g), g.optInt("platform_id", -1)) to s)
+            }
+            if (items.length() < 500) break
+            offset += 500
+        }
+        return out
+    }
+
+    fun setStatus(base: String, token: String, romId: Int, status: Int) {
+        val body = JSONObject().put("backlogged", status == 1).put("now_playing", status == 2)
+            .put("status", if (status == 3) "finished" else JSONObject.NULL)
+        request(base, "/api/roms/$romId/props", token, "PUT", body.toString())
+    }
+
     private fun strList(v: Any?): List<String> = when (v) {
         is JSONArray -> (0 until v.length()).flatMap { strList(v.opt(it)) }
         is JSONObject -> listOf("name", "rating", "title", "value")

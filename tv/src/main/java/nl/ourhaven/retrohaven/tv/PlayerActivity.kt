@@ -338,7 +338,7 @@ class PlayerActivity : AppCompatActivity() {
 
         game?.let {
             Local.addRecent(this, it)
-            if (Local.statusOf(this, romId) == 0) Local.setStatus(this, it, 2)
+            if (Local.statusOf(this, romId) == 0) Local.setStatus(this, it, 2, auto = true)
         }
     }
 
