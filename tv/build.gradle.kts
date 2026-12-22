@@ -17,6 +17,7 @@ android {
 
     // Code die de telefoon-app en de TV-app delen.
     sourceSets["main"].java.srcDir("../shared/src/main/java")
+    sourceSets["main"].res.srcDir("../shared/src/main/res")
 
     // Zelfde vaste sleutel als de telefoon-app.
     signingConfigs {

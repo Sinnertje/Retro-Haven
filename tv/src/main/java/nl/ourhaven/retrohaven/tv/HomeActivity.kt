@@ -18,6 +18,7 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
+import nl.ourhaven.retrohaven.Splash
 import nl.ourhaven.retrohaven.Api
 import nl.ourhaven.retrohaven.ApiException
 import nl.ourhaven.retrohaven.Game
@@ -78,6 +79,12 @@ class HomeActivity : AppCompatActivity() {
         }
         build()
         load()
+        if (savedInstanceState == null) Splash.show(this)
+    }
+
+    override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
+        if (event.action == android.view.KeyEvent.ACTION_DOWN && Splash.skip()) return true
+        return super.dispatchKeyEvent(event)
     }
 
     /** Boven: alleen de draaimolen op een rustige achtergrond. Eronder: verder spelen. */

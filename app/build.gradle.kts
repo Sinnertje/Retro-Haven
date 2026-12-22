@@ -18,6 +18,7 @@ android {
 
     // Code die de telefoon-app en de TV-app delen.
     sourceSets["main"].java.srcDir("../shared/src/main/java")
+    sourceSets["main"].res.srcDir("../shared/src/main/res")
 
     // Vaste (openbare) sleutel, zodat nieuwe builds over de oude heen te installeren zijn.
     signingConfigs {

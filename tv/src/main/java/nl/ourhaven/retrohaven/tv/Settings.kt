@@ -3,6 +3,7 @@ package nl.ourhaven.retrohaven.tv
 import android.app.Activity
 import android.content.Context
 import nl.ourhaven.retrohaven.Platform
+import nl.ourhaven.retrohaven.Updater
 
 /** Instellingen van de TV-app, te openen vanuit het linkermenu. */
 object Settings {
@@ -93,6 +94,7 @@ object Settings {
         menu.line()
         menu.row("grid", "Show systems", "\u203A") { systems(a, platforms, changed) }
         menu.row("info", "Credits", "\u203A") { credits(a) }
+        menu.info("Retro Haven, build ${Updater.installedBuild(a)}\nMade by Chris Hermans")
         menu.show()
     }
 
@@ -148,7 +150,8 @@ object Settings {
     private fun credits(a: Activity) {
         val menu = SideMenu(a, "Credits")
         menu.info(
-            "System artwork: Art Book Next for ES-DE by anthonycaccese.\n" +
+            "Retro Haven is made by Chris Hermans.\n\n" +
+                "System artwork: Art Book Next for ES-DE by anthonycaccese.\n" +
                 "Outline System Artwork by Joppa Fallston, inspired by denizonm.\n" +
                 "License: CC BY-NC-SA 2.0 (non-commercial). Images resized.\n\n" +
                 "Full screen system pictures (loaded from your own server): Colorfully Details by Jamesinorbit and Viking."

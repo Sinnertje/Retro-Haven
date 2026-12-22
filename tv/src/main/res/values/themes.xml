@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <style name="Theme.RetroHavenTv" parent="Theme.AppCompat.NoActionBar">
+        <item name="android:windowSplashScreenBackground">@color/ic_launcher_background</item>
         <item name="android:windowBackground">@color/tv_bg</item>
         <item name="colorAccent">#38E8FF</item>
         <item name="alertDialogTheme">@style/TvAlert</item>

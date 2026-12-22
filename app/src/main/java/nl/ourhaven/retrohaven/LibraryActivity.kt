@@ -270,6 +270,11 @@ class LibraryActivity : AppCompatActivity() {
     private val recentAdapter = RecentAdapter()
     private val collectionAdapter = CollectionAdapter()
 
+    override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
+        if (event.action == android.view.KeyEvent.ACTION_DOWN && Splash.skip()) return true
+        return super.dispatchKeyEvent(event)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         Themes.apply(this)
         super.onCreate(savedInstanceState)
@@ -624,6 +629,7 @@ class LibraryActivity : AppCompatActivity() {
         refreshFavs()
         showSystems()
         loadPlatforms()
+        if (savedInstanceState == null) Splash.show(this)
     }
 
     override fun onResume() {
@@ -769,6 +775,7 @@ class LibraryActivity : AppCompatActivity() {
             item("📥", "Restore back-up") { importLauncher.launch(arrayOf("application/zip", "application/octet-stream", "*/*")) }
             header("App")
             item("⬇", "Check for updates", "Installed: build ${Updater.installedBuild(this@LibraryActivity)}") { Updater.check(this@LibraryActivity) }
+            item("ℹ", "Made by Chris Hermans", "Retro Haven, build ${Updater.installedBuild(this@LibraryActivity)}", keepOpen = true) {}
             item("⎋", "Log out", danger = true) {
                 AlertDialog.Builder(this@LibraryActivity)
                     .setMessage("Log out and remove the RomM pairing from this phone?")
