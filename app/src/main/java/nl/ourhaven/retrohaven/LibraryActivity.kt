@@ -449,6 +449,7 @@ class LibraryActivity : AppCompatActivity() {
             setPadding(dp(8), dp(4), dp(8), dp(96))
             addOnScrollListener(object : RecyclerView.OnScrollListener() {
                 override fun onScrolled(rv: RecyclerView, dx: Int, dy: Int) {
+                    updateHomeColor()
                     val off = rv.computeVerticalScrollOffset()
                     if (pictureHome) {
                         val a = (1f - off / dp(120).toFloat()).coerceIn(0f, 1f)
@@ -1263,9 +1264,13 @@ class LibraryActivity : AppCompatActivity() {
         val content = findViewById<View>(android.R.id.content)
         window.setBackgroundDrawable(windowStrip)
         if (content.background !== contentStrip) content.background = contentStrip
-        windowStrip.show(parts)
-        contentStrip.show(parts)
-        window.statusBarColor = mix(a.topColor, b?.topColor)
+        // Veeg je omhoog naar Continue playing, dan wordt de strook effen in de kleur van die pagina.
+        val up = (recycler.computeVerticalScrollOffset() / dp(80).toFloat()).coerceIn(0f, 1f)
+        val below = mix(a.color, b?.color)
+        val flat = Color.argb((up * 255).toInt(), Color.red(below), Color.green(below), Color.blue(below))
+        windowStrip.show(parts, flat)
+        contentStrip.show(parts, flat)
+        window.statusBarColor = blend(below, mix(a.topColor, b?.topColor), up)
         window.navigationBarColor = mix(a.bottomColor, b?.bottomColor)
     }
 

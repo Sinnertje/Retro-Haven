@@ -20,8 +20,12 @@ class EdgeStrip : Drawable() {
     private val target = RectF()
     private var parts = emptyList<Part>()
 
-    fun show(next: List<Part>) {
+    private var flat = 0
+
+    /** flatColor ligt over de platen heen; doorzichtig = niets, dekkend = effen (op Continue playing). */
+    fun show(next: List<Part>, flatColor: Int) {
         parts = next
+        flat = flatColor
         invalidateSelf()
     }
 
@@ -31,6 +35,8 @@ class EdgeStrip : Drawable() {
             paint.color = part.color
             if (part.line == null) canvas.drawRect(target, paint) else canvas.drawBitmap(part.line, null, target, paint)
         }
+        paint.color = flat
+        canvas.drawRect(bounds, paint)
     }
 
     override fun setAlpha(alpha: Int) {}
