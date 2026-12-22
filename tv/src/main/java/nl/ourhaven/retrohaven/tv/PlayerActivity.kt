@@ -1,6 +1,7 @@
 package nl.ourhaven.retrohaven.tv
 
 import android.annotation.SuppressLint
+import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.os.Bundle
@@ -12,6 +13,7 @@ import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
+import android.webkit.CookieManager
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
@@ -20,6 +22,7 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
 import android.widget.LinearLayout
+import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
@@ -33,6 +36,7 @@ import nl.ourhaven.retrohaven.Store
 import nl.ourhaven.retrohaven.dp
 import java.net.HttpURLConnection
 import java.net.URL
+import org.json.JSONObject
 import kotlin.math.abs
 import kotlin.math.max
 
@@ -60,6 +64,17 @@ class PlayerActivity : AppCompatActivity() {
     private var game: Game? = null
     /** Systemen met een analoge stick; bij de rest werkt de stick als kruis. */
     private var analog = false
+    private var base = ""
+    private var token = ""
+    private var retried = false
+    private var failed = false
+    private var comboDown = false
+    /** Menuknoppen lang vasthouden: bewaren en terug naar het startscherm. */
+    private val holdQuit = Runnable {
+        comboDown = false
+        releaseAll()
+        quit()
+    }
 
     private val players = HashMap<Int, Int>()
     private val keys = Array(2) { HashSet<Int>() }
@@ -79,6 +94,8 @@ class PlayerActivity : AppCompatActivity() {
         val name = intent.getStringExtra("name") ?: ""
         resumeUrl = intent.getStringExtra("stateUrl")
         val host = java.net.URI(base).host
+        this.base = base
+        this.token = token
         val pid = intent.getIntExtra("pid", -1)
         val old = (Local.recent(this) + Local.favorites(this)).firstOrNull { it.id == romId }
         game = Game(romId, name, old?.coverUrl, pid)
@@ -114,6 +131,11 @@ class PlayerActivity : AppCompatActivity() {
         web.webViewClient = object : WebViewClient() {
             override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
                 view.evaluateJavascript(NO_WEB_GAMEPADS, null)
+                view.evaluateJavascript(authScript(), null)
+            }
+
+            override fun doUpdateVisitedHistory(view: WebView, url: String?, isReload: Boolean) {
+                if (!running && url != null && url.startsWith("$base/login")) loginShown()
             }
 
             override fun onPageFinished(view: WebView, url: String?) {
@@ -127,6 +149,7 @@ class PlayerActivity : AppCompatActivity() {
                     return
                 }
                 view.evaluateJavascript(NO_WEB_GAMEPADS, null)
+                view.evaluateJavascript(authScript(), null)
                 pressPlay()
             }
 
@@ -143,7 +166,7 @@ class PlayerActivity : AppCompatActivity() {
                     c.connectTimeout = 15000
                     c.readTimeout = 60000
                     for ((k, v) in request.requestHeaders) {
-                        if (k.equals("Authorization", true) || k.equals("Accept-Encoding", true)) continue
+                        if (k.equals("Authorization", true) || k.equals("Accept-Encoding", true) || k.equals("Cookie", true)) continue
                         c.setRequestProperty(k, v)
                     }
                     c.setRequestProperty("Authorization", "Bearer $token")
@@ -196,7 +219,7 @@ class PlayerActivity : AppCompatActivity() {
                 analog = options?.slug?.lowercase() in setOf("n64", "psx", "ps", "psp", "ngc")
                 playScript = script
                 startedAt = System.currentTimeMillis()
-                web.loadUrl("$base/rom/$romId/ejs")
+                openPlayer()
                 main.postDelayed(watch, 1000)
             }
         }.start()
@@ -207,12 +230,87 @@ class PlayerActivity : AppCompatActivity() {
         }
     }
 
+    /** Begint altijd zonder cookies van een vorig spel; de app logt in met zijn eigen sleutel. */
+    private fun openPlayer() {
+        CookieManager.getInstance().removeAllCookies {
+            if (!isFinishing) web.loadUrl("$base/rom/$romId/ejs")
+        }
+    }
+
+    /** Ook wat de pagina zelf verstuurt (speeltijd, standen) krijgt de sleutel mee, anders volgt de inlogpagina. */
+    private fun authScript(): String {
+        val auth = JSONObject.quote("Bearer $token")
+        val origin = JSONObject.quote(base.trimEnd('/'))
+        return """
+            (function(auth, origin) {
+              if (location.origin !== origin || window.__retroAuth) return;
+              window.__retroAuth = true;
+              function own(u) { try { return new URL(u, location.href).origin === origin; } catch (e) { return false; } }
+              var open = XMLHttpRequest.prototype.open;
+              XMLHttpRequest.prototype.open = function(method, url) {
+                var r = open.apply(this, arguments);
+                if (own(url)) this.setRequestHeader('Authorization', auth);
+                return r;
+              };
+              var f = window.fetch;
+              window.fetch = function(input, init) {
+                var req = new Request(input, init);
+                if (own(req.url)) req.headers.set('Authorization', auth);
+                return f.call(window, req);
+              };
+            })($auth, $origin);
+        """.trimIndent()
+    }
+
+    /** RomM toont de inlogpagina: eerst een keer opnieuw, daarna zeggen wat er mis is. */
+    private fun loginShown() {
+        if (failed) return
+        loading.visibility = View.VISIBLE
+        if (!retried) {
+            retried = true
+            startedAt = System.currentTimeMillis()
+            openPlayer()
+            return
+        }
+        failed = true
+        main.removeCallbacks(watch)
+        Thread {
+            val code = try {
+                val c = URL("$base/api/users/me").openConnection() as HttpURLConnection
+                c.connectTimeout = 15000
+                c.readTimeout = 15000
+                c.setRequestProperty("Authorization", "Bearer $token")
+                c.responseCode
+            } catch (e: Exception) {
+                0
+            }
+            val why = when (code) {
+                0 -> "No connection with the server."
+                401 -> "RomM doesn't accept the pairing anymore (error 401)."
+                403, 429 -> "The server is blocking this device (error $code)."
+                200 -> "The pairing works, but RomM still asked to log in."
+                else -> "The server answered with error $code."
+            }
+            main.post { (loading as TextView).text = "Couldn't open this game.\n$why\n\nPress Back." }
+        }.start()
+    }
+
     /** Drukt op de Play-knop van RomM. */
     private fun pressPlay() {
         web.evaluateJavascript(
             """
             (function() {
               if (window.__retroAutoPlay) clearInterval(window.__retroAutoPlay);
+              // Grotere geluidsbuffer (128 in plaats van 64 ms) tegen haperen.
+              if (!window.__retroAudio) window.__retroAudio = setInterval(function() {
+                var g = window.EJS_GameManager;
+                if (!g || !g.prototype.getRetroArchCfg) return;
+                clearInterval(window.__retroAudio);
+                var cfg = g.prototype.getRetroArchCfg;
+                g.prototype.getRetroArchCfg = function() {
+                  return cfg.apply(this, arguments).replace('audio_latency = 64', 'audio_latency = 128');
+                };
+              }, 30);
               var tries = 0;
               window.__retroAutoPlay = setInterval(function() {
                 tries++;
@@ -230,7 +328,7 @@ class PlayerActivity : AppCompatActivity() {
     /** Wacht tot het spel draait; dan verdwijnt het laadscherm. */
     private val watch = object : Runnable {
         override fun run() {
-            if (running || isFinishing) return
+            if (running || failed || isFinishing) return
             web.evaluateJavascript("(function(){var e=window.EJS_emulator;return !!(e && e.started);})()") { r ->
                 if (r == "true") {
                     running = true
@@ -282,6 +380,11 @@ class PlayerActivity : AppCompatActivity() {
 
     override fun dispatchKeyEvent(e: KeyEvent): Boolean {
         if (menu.visibility == View.VISIBLE) return super.dispatchKeyEvent(e)
+        // Zolang er geen spel draait, gaat Terug altijd terug.
+        if (!running && e.keyCode == KeyEvent.KEYCODE_BACK) {
+            if (e.action == KeyEvent.ACTION_UP) finish()
+            return true
+        }
         val gamepad = Pad.isGamepad(e.device)
         // De Terug-knop van de afstandsbediening opent het menu; op sommige controllers is Terug de Select-knop.
         val index = if (e.keyCode == KeyEvent.KEYCODE_BACK) {
@@ -301,7 +404,16 @@ class PlayerActivity : AppCompatActivity() {
             keys[p].remove(index)
         }
         update(p, index)
-        if (keys[p].containsAll(Pad.COMBOS[Pad.combo(this)].second)) showMenu()
+        // Kort indrukken opent het menu, 1,5 seconde vasthouden stopt het spel.
+        val full = keys[p].containsAll(Pad.COMBOS[Pad.combo(this)].second)
+        if (full && !comboDown) {
+            comboDown = true
+            main.postDelayed(holdQuit, 1500)
+        } else if (!full && comboDown) {
+            comboDown = false
+            main.removeCallbacks(holdQuit)
+            showMenu()
+        }
         return true
     }
 
@@ -355,6 +467,8 @@ class PlayerActivity : AppCompatActivity() {
     }
 
     private fun releaseAll() {
+        comboDown = false
+        main.removeCallbacks(holdQuit)
         for (p in 0..1) {
             keys[p].clear()
             axes[p].clear()
@@ -446,8 +560,13 @@ class PlayerActivity : AppCompatActivity() {
         if (quitting) return
         quitting = true
         emulator("['save state','savestate']", "Saving state...") { ok ->
-            if (ok) main.postDelayed({ finish() }, 1500) else finish()
+            if (ok) main.postDelayed({ goHome() }, 1500) else goHome()
         }
+    }
+
+    private fun goHome() {
+        startActivity(Intent(this, HomeActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP))
+        finish()
     }
 
     override fun onPause() {
