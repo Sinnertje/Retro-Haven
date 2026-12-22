@@ -93,7 +93,7 @@ class HomeActivity : AppCompatActivity() {
         io.execute {
             try {
                 val p = Api.platforms(base, token)
-                main.post { platforms = p; build(); checkCovers() }
+                main.post { platforms = Hidden.platforms(this, p); build(); checkCovers() }
             } catch (e: ApiException) {
                 main.post {
                     if (e.code == 401 || e.code == 403) {
@@ -145,7 +145,7 @@ class HomeActivity : AppCompatActivity() {
         }
 
         var first: View? = null
-        val recent = Local.recent(this)
+        val recent = Hidden.games(this, Local.recent(this))
         // Eerst de systemen, schermvullend; verder spelen staat een scherm lager.
         var carousel: Carousel? = null
         if (platforms.isNotEmpty()) {

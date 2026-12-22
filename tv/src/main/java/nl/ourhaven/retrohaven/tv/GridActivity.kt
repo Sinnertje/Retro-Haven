@@ -24,6 +24,8 @@ class GridActivity : AppCompatActivity() {
     private val main = Handler(Looper.getMainLooper())
     private val games = ArrayList<Game>()
     private var total = 0
+    /** Hoeveel er al van de server is gehaald; verborgen systemen tellen daarin wel mee. */
+    private var fetched = 0
     private var platformId: Int? = null
     private var search = ""
     private var local: (() -> List<Game>)? = null
@@ -67,7 +69,7 @@ class GridActivity : AppCompatActivity() {
         if (pid < 0) loadConsoles()
         when {
             intent.getBooleanExtra("search", false) -> askSearch()
-            intent.getBooleanExtra("favorites", false) -> showLocal("Favorites") { Local.favorites(this) }
+            intent.getBooleanExtra("favorites", false) -> showLocal("Favorites") { Hidden.games(this, Local.favorites(this)) }
             pid >= 0 -> show(name, pid, "")
             else -> show("All games", null, "")
         }
@@ -120,6 +122,7 @@ class GridActivity : AppCompatActivity() {
         empty.text = ""
         games.clear()
         total = 0
+        fetched = 0
         loading = false
         adapter.notifyDataSetChanged()
         more()
@@ -138,12 +141,12 @@ class GridActivity : AppCompatActivity() {
 
     /** Haalt het volgende stuk games op. */
     private fun more() {
-        if (loading || local != null || (games.isNotEmpty() && games.size >= total)) return
+        if (loading || local != null || (fetched > 0 && fetched >= total)) return
         val base = Store.base(this)
         val token = Store.token(this) ?: return
         loading = true
         val g = generation
-        val offset = games.size
+        val offset = fetched
         val pid = platformId
         val q = search
         io.execute {
@@ -156,8 +159,13 @@ class GridActivity : AppCompatActivity() {
                     return@post
                 }
                 total = page.total
-                games.addAll(page.items)
-                adapter.notifyItemRangeInserted(offset, page.items.size)
+                fetched += page.items.size
+                val shown = Hidden.games(this, page.items)
+                val start = games.size
+                games.addAll(shown)
+                adapter.notifyItemRangeInserted(start, shown.size)
+                // Alles op deze bladzijde verborgen: meteen de volgende halen.
+                if (shown.isEmpty() && page.items.isNotEmpty()) more()
             }
         }
     }
