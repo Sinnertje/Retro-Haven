@@ -196,7 +196,9 @@ class ControllerView(context: Context, private val onInput: (Int, Int) -> Unit) 
         val all = layout["_all"]?.get(2) ?: 1f
         val u = (if (land) minOf(h * 0.30f, w * 0.16f) else minOf(w * 0.5f, h * 0.9f)) * spec.scale
         val m = if (land) w * 0.02f else w * 0.04f
-        val topY = if (land) h * 0.05f else h * 0.03f
+        // Staat de controller bovenaan het scherm, dan komen de schouderknoppen onder onze menuknop.
+        val menuRoom = if (top < 50 * resources.displayMetrics.density) 50 * resources.displayMetrics.density else 0f
+        val topY = (if (land) h * 0.05f else h * 0.03f) + menuRoom
         for (el in spec.els) {
             val key = el.key()
             val lay = layout[key]

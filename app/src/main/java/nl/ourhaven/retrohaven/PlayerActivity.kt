@@ -209,8 +209,8 @@ class PlayerActivity : AppCompatActivity() {
             alpha = 0.7f
             setOnClickListener { showMenu() }
         }
-        root.addView(menuBtn, FrameLayout.LayoutParams(dp(40), dp(40), Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply {
-            setMargins(0, dp(6), 0, 0)
+        root.addView(menuBtn, FrameLayout.LayoutParams(dp(40), dp(40), Gravity.TOP or Gravity.END).apply {
+            setMargins(0, dp(6), dp(10), 0)
         })
         menuBtn.alpha = 0.7f
         fun pill(label: String, action: () -> Unit) = TextView(this).apply {
@@ -585,11 +585,16 @@ class PlayerActivity : AppCompatActivity() {
             (function() {
               try {
                 var e = window.EJS_emulator;
-                if (e && e.menu && e.menu.open) { e.menu.open(); return 'ok'; }
+                if (e && e.menu && e.menu.open) {
+                  document.documentElement.classList.add('rh-emu');
+                  e.menu.open(true);
+                  window.__rhEmuOpen = true;
+                  return 'ok';
+                }
               } catch (err) {}
               try {
                 var b = document.querySelector('.ejs_menu_bar_button, .ejs_menu_button, [class*=menu_bar] button');
-                if (b) { b.click(); return 'ok'; }
+                if (b) { document.documentElement.classList.add('rh-emu'); b.click(); return 'ok'; }
               } catch (err) {}
               return 'none';
             })();
@@ -1508,7 +1513,36 @@ class PlayerActivity : AppCompatActivity() {
             })($op, $vib, $flex);
         """.trimIndent()
         web.evaluateJavascript(js, null)
+        hideEmulatorMenu()
         applyLayout()
+    }
+
+    /**
+     * Verbergt de menuknop en de menubalk van EmulatorJS zodra het spel draait, zodat alleen ons menu overblijft.
+     * Via "Emulator menu" (class rh-emu) is de balk tijdelijk weer zichtbaar.
+     */
+    private fun hideEmulatorMenu() {
+        val js = """
+            (function() {
+              if (!document.getElementById('rh-menu')) {
+                var st = document.createElement('style'); st.id = 'rh-menu';
+                st.textContent = 'html.rh-run .ejs_virtualGamepad_open{display:none !important;}' +
+                  'html.rh-run:not(.rh-emu) .ejs_menu_bar{display:none !important;}';
+                document.head.appendChild(st);
+              }
+              if (window.__rhMenuTimer) return;
+              window.__rhMenuTimer = setInterval(function() {
+                var e = window.EJS_emulator;
+                document.documentElement.classList.toggle('rh-run', !!(e && e.started && !e.failedToStart));
+                var bar = document.querySelector('.ejs_menu_bar');
+                if (window.__rhEmuOpen && (!bar || bar.classList.contains('ejs_menu_bar_hidden'))) {
+                  window.__rhEmuOpen = false;
+                  document.documentElement.classList.remove('rh-emu');
+                }
+              }, 500);
+            })();
+        """.trimIndent()
+        web.evaluateJavascript(js, null)
     }
 
     private fun startTick() {
