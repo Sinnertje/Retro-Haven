@@ -125,6 +125,9 @@ class GridActivity : AppCompatActivity() {
             clipToPadding = false
             clipChildren = false
             setPadding(dp(14), dp(12), 0, dp(24))
+            // Weggescrolde hoesjes mogen niet over de titel en de zoekknop heen tekenen.
+            outlineProvider = android.view.ViewOutlineProvider.BOUNDS
+            clipToOutline = true
         }
         body.addView(grid, LinearLayout.LayoutParams(0, -1, 1f))
         page.addView(body, LinearLayout.LayoutParams(-1, 0, 1f))
