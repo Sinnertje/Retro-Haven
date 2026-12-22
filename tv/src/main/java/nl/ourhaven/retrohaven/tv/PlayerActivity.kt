@@ -57,6 +57,8 @@ class PlayerActivity : AppCompatActivity() {
     private var romId = -1
     private var running = false
     private var playScript: String? = null
+    /** Zelf gekozen emulator; die dwingen we af in de speler. */
+    private var chosenCore: String? = null
     private var reloaded = false
     private var resumeUrl: String? = null
     /** Start fresh: de speler krijgt geen save states te zien en begint dus vooraan. */
@@ -294,6 +296,7 @@ class PlayerActivity : AppCompatActivity() {
                 slug = options?.slug?.lowercase().orEmpty()
                 analog = options?.slug?.lowercase() in setOf("n64", "psx", "ps", "psp", "ngc")
                 playScript = script
+                chosenCore = options?.let { Play.chosenCore(this, romId, it, core) }
                 startedAt = System.currentTimeMillis()
                 openPlayer()
                 main.postDelayed(watch, 1000)
@@ -393,6 +396,13 @@ class PlayerActivity : AppCompatActivity() {
             """
             (function() {
               if (window.__retroAutoPlay) clearInterval(window.__retroAutoPlay);
+              // De gekozen emulator rechtstreeks afdwingen: RomM pakt anders soms toch de eerste uit zijn lijst.
+              var core = __CORE__;
+              if (core) {
+                Object.defineProperty(window, 'EJS_core', { configurable: true, get: function() { return core; }, set: function(v) {
+                  if (v !== core) console.log('emulator forced: ' + core + ' instead of ' + v);
+                } });
+              }
               // De app bewaart de games zelf; de speler hoeft dat niet ook nog te doen.
               Object.defineProperty(window, 'EJS_CacheLimit', { configurable: true, get: function() { return 0; }, set: function() {} });
               // Alles wat de speler en de emulator melden doorgeven aan de app.
@@ -467,7 +477,7 @@ class PlayerActivity : AppCompatActivity() {
                 if (tries > 60) clearInterval(window.__retroAutoPlay);
               }, 500);
             })();
-            """.trimIndent(), null
+            """.trimIndent().replace("__CORE__", chosenCore?.let { JSONObject.quote(it) } ?: "null"), null
         )
     }
 

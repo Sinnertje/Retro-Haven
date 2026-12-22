@@ -67,11 +67,15 @@ object Play {
         return o.bios.firstOrNull { Regex("bios_CD_$region\\.", RegexOption.IGNORE_CASE).containsMatchIn(it.name) }
     }
 
+    /** De gekozen emulator: die van de state, anders van de game, anders van het systeem. Null = RomM beslist. */
+    fun chosenCore(c: Context, romId: Int, o: PlayOptions, forcedCore: String? = null): String? =
+        forcedCore?.takeIf { it in o.cores } ?: core(c, romId)?.takeIf { it in o.cores } ?: systemCore(c, o.slug)?.takeIf { it in o.cores }
+
     /** JavaScript dat de keuzes in de opslag van de RomM-pagina zet; geeft 'changed' als er iets veranderde. */
     fun script(c: Context, romId: Int, o: PlayOptions, forcedCore: String? = null): String? {
         val values = JSONObject()
         // Eigen keuze van de game gaat voor, anders de vaste emulator van het systeem.
-        val core = forcedCore?.takeIf { it in o.cores } ?: core(c, romId)?.takeIf { it in o.cores } ?: systemCore(c, o.slug)?.takeIf { it in o.cores }
+        val core = chosenCore(c, romId, o, forcedCore)
         if (core != null) {
             values.put("player:$romId:core", core)
             values.put("player:${o.slug}:core", core)
@@ -90,6 +94,8 @@ object Play {
                   if (uid < 0 && m && users.indexOf(m[0]) < 0) users.push(m[0]);
                 }
                 if (!users.length) users = [''];
+                // Leest RomM de keuze voordat hij weet wie er is ingelogd, dan kijkt hij zonder voorvoegsel.
+                if (users.indexOf('') < 0) for (var u in values) localStorage.setItem(u, values[u]);
                 users.forEach(function(prefix) {
                   for (var k in values) {
                     if (localStorage.getItem(prefix + k) !== values[k]) { localStorage.setItem(prefix + k, values[k]); changed = true; }
