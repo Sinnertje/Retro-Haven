@@ -34,6 +34,8 @@ class HomeActivity : AppCompatActivity() {
     private val io = Executors.newSingleThreadExecutor()
     private val main = Handler(Looper.getMainLooper())
     private var platforms: List<Platform> = emptyList()
+    /** Ook de verborgen systemen, voor de lijst in Instellingen. */
+    private var allPlatforms: List<Platform> = emptyList()
     private var shown = ""
     private var error = ""
     private var backdrop: Backdrop? = null
@@ -93,7 +95,7 @@ class HomeActivity : AppCompatActivity() {
         io.execute {
             try {
                 val p = Api.platforms(base, token)
-                main.post { platforms = Hidden.platforms(this, p); build(); checkCovers() }
+                main.post { allPlatforms = p; platforms = Hidden.platforms(this, p); build(); checkCovers() }
             } catch (e: ApiException) {
                 main.post {
                     if (e.code == 401 || e.code == 403) {
@@ -223,7 +225,13 @@ class HomeActivity : AppCompatActivity() {
         tool("Favorites", R.drawable.ic_star) { startActivity(Intent(this, GridActivity::class.java).putExtra("favorites", true)) }
         tool("Controller", R.drawable.ic_pad) { startActivity(Intent(this, PadActivity::class.java)) }
         tool("Storage", R.drawable.ic_storage) { Downloads.show(this) }
-        tool("Settings", R.drawable.ic_settings) { Settings.show(this) }
+        tool("Settings", R.drawable.ic_settings) {
+            Settings.show(this, allPlatforms) {
+                platforms = Hidden.platforms(this, allPlatforms)
+                system = 0
+                build()
+            }
+        }
         tool("Update", R.drawable.ic_update) { Updater.check(this) }
         items.first().nextFocusUpId = items.first().id
         items.last().nextFocusDownId = items.last().id
