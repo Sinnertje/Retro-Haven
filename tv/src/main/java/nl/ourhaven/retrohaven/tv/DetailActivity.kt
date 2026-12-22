@@ -141,6 +141,9 @@ class DetailActivity : AppCompatActivity() {
         val about = ScrollView(this).apply {
             isVerticalScrollBarEnabled = false
             overScrollMode = android.view.View.OVER_SCROLL_NEVER
+            // Het scherm laat onderdelen buiten hun vak tekenen (voor de focusrand); de tekst mag dat niet.
+            outlineProvider = android.view.ViewOutlineProvider.BOUNDS
+            clipToOutline = true
             isFocusable = false
             descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
             addView(summary)
