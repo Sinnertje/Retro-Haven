@@ -165,6 +165,8 @@ class LibraryActivity : AppCompatActivity() {
     private val pageAdapter = PageAdapter()
     private val picturesAdapter = PicturesAdapter()
     private val windowStrip = EdgeStrip()
+    /** Kleur van het laatst bekeken systeem; Favorites, Collections en Search nemen die over. */
+    private var systemColor: Int? = null
     private val contentStrip = EdgeStrip()
     /** Continue playing onder de plaat; de stijl (A of C) kies je bij Settings. */
     private val continuePage: ContinuePage by lazy {
@@ -1254,6 +1256,7 @@ class LibraryActivity : AppCompatActivity() {
         val t = if (b == null || a.width == 0) 0f else (-a.left / a.width.toFloat()).coerceIn(0f, 1f)
         fun mix(from: Int, to: Int?) = if (to == null) from else blend(to, from, t)
         rootBox.setBackgroundColor(mix(a.color, b?.color))
+        systemColor = blend((if (b != null && t > 0.5f) b else a).color, Color.BLACK, 0.7f)
         // De strook bij de camera zit boven de inhoud en kleurt apart mee.
         // Elke plaat tekent zijn eigen stuk van de strook, op de plek waar hij nu staat.
         val parts = listOfNotNull(a, b).map { EdgeStrip.Part(it.topSlice(), it.topColor, it.left, it.width) }
@@ -1326,6 +1329,7 @@ class LibraryActivity : AppCompatActivity() {
 
     private fun header(titleText: String, back: Boolean) {
         setPictureHome(false)
+        if (C.PICTURES) systemColor?.let { listColors(it) }
         title.text = titleText
         backBtn.visibility = if (back) View.VISIBLE else View.GONE
         logo.visibility = if (back) View.GONE else View.VISIBLE
