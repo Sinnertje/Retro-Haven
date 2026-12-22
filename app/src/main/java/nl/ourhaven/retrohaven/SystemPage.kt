@@ -1,6 +1,7 @@
 package nl.ourhaven.retrohaven
 
 import android.content.Context
+import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.Typeface
 import android.view.Gravity
@@ -33,6 +34,23 @@ class SystemPage(context: Context) : FrameLayout(context) {
     var bottomColor = Color.BLACK
         private set
     var onColor: (() -> Unit)? = null
+    private var art: Bitmap? = null
+    private var slice: Bitmap? = null
+
+    /**
+     * De bovenste beeldlijn van de plaat, precies zoals die op het scherm staat. Uitgerekt over de strook
+     * bij de camera loopt de plaat daar naadloos door, ook als de kleur van links naar rechts verschilt.
+     */
+    fun topSlice(): Bitmap? {
+        slice?.let { return it }
+        val bmp = art ?: return null
+        if (width == 0 || height == 0 || picture.scaleType != ImageView.ScaleType.CENTER_CROP) return null
+        val scale = maxOf(width.toFloat() / bmp.width, height.toFloat() / bmp.height)
+        val w = (width / scale).toInt().coerceIn(1, bmp.width)
+        val x = (bmp.width - w) / 2
+        val y = ((bmp.height - height / scale) / 2f).toInt().coerceIn(0, bmp.height - 1)
+        return Bitmap.createBitmap(bmp, x, y, w, 1).also { slice = it }
+    }
 
     init {
         layoutParams = RecyclerView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
@@ -81,7 +99,11 @@ class SystemPage(context: Context) : FrameLayout(context) {
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
-        post { load() }
+        slice = null
+        post {
+            load()
+            onColor?.invoke()
+        }
     }
 
     /** Kiest de staande of de brede plaat, passend bij de vorm van het scherm. */
@@ -95,14 +117,17 @@ class SystemPage(context: Context) : FrameLayout(context) {
         val url = "$base/assets/romm/resources/$folder/${p.slug}.jpg"
         if (url == wanted) return
         wanted = url
+        art = null
+        slice = null
         Img.bitmap(url, base, token, 1920) { bmp ->
             if (wanted != url || bmp == null) return@bitmap
             // De randen in dezelfde kleur als de plaat.
             paint(bmp.getPixel(2, bmp.height / 2))
             topColor = bmp.getPixel(2, 2)
             bottomColor = bmp.getPixel(2, bmp.height - 3)
-            onColor?.invoke()
             picture.setImageBitmap(bmp)
+            art = bmp
+            onColor?.invoke()
         }
     }
 }

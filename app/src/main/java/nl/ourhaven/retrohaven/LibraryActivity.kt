@@ -5,6 +5,7 @@ import android.widget.HorizontalScrollView
 import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.Typeface
+import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.LayerDrawable
 import android.graphics.RenderEffect
@@ -1254,6 +1255,12 @@ class LibraryActivity : AppCompatActivity() {
         rootBox.setBackgroundColor(mix(a.color, b?.color))
         // De strook bij de camera zit boven de inhoud en kleurt apart mee.
         paintEdge(mix(a.topColor, b?.topColor))
+        // Is de plaat er al, dan loopt zijn bovenste beeldlijn door in de strook.
+        val shown = if (b != null && t >= 0.5f) b else a
+        shown.topSlice()?.let { line ->
+            window.setBackgroundDrawable(BitmapDrawable(resources, line))
+            findViewById<View>(android.R.id.content).background = BitmapDrawable(resources, line)
+        }
         window.navigationBarColor = mix(a.bottomColor, b?.bottomColor)
     }
 
