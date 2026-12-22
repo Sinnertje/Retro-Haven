@@ -27,7 +27,7 @@ class PadActivity : AppCompatActivity() {
     /** De spelknop waarvoor we op een druk op de controller wachten. */
     private var waiting: Int? = null
     private var status: TextView? = null
-    /** "save" of "load" terwijl we op de snelknop wachten. */
+    /** "save", "load" of "rewind" terwijl we op de snelknop wachten. */
     private var waitingQuick: String? = null
     private var selectHeld = false
 
@@ -163,7 +163,7 @@ class PadActivity : AppCompatActivity() {
                 setPadding(dp(8), dp(4), dp(8), dp(4))
             }
             rows.addView(label("In game", 15f, Tv.TEXT, true).margins(b = 8))
-            for ((id, name) in listOf("save" to "Quick save", "load" to "Quick load")) {
+            for ((id, name) in listOf("save" to "Quick save", "load" to "Quick load", "rewind" to "Rewind (hold)")) {
                 val value = if (waitingQuick == id) "press a button\u2026" else Pad.quickName(Pad.quick(this, id))
                 val b = button("$name   \u2192   $value") {
                     waitingQuick = id
@@ -175,7 +175,7 @@ class PadActivity : AppCompatActivity() {
                 b.tag = "quick$id"
                 rows.addView(b)
             }
-            rows.addView(label("Hold Select while choosing to use Select + button.\nD-pad = turn off.", 12f, Tv.MUTED).margins(t = 8, w = -1))
+            rows.addView(label("Hold Select while choosing to use Select + button.\nD-pad = turn off.\nRewind works on lighter systems only.", 12f, Tv.MUTED).margins(t = 8, w = -1))
             panel.addView(ScrollView(this).apply { addView(rows) }, LinearLayout.LayoutParams(0, -1, 1f))
         }
         if (focus != null) panel.findViewWithTag<View>(focus)?.requestFocus()

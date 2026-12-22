@@ -44,8 +44,12 @@ object Pad {
     fun combo(c: Context): Int = p(c).getInt("combo", 0).coerceIn(0, COMBOS.size - 1)
     fun setCombo(c: Context, i: Int) = p(c).edit().putInt("combo", i).apply()
 
-    /** Snel opslaan en laden tijdens het spel: een eigen knop, eventueel met Select erbij. Standaard uit. */
+    /** Snel opslaan, laden en terugspoelen tijdens het spel: een eigen knop, eventueel met Select erbij. Standaard uit. */
     class Quick(val key: Int, val select: Boolean)
+    private val QUICK_IDS = listOf("save", "load", "rewind")
+
+    /** Systemen die te zwaar zijn om onderweg steeds de stand bij te houden. */
+    val NO_REWIND = setOf("psx", "n64", "nds", "saturn", "segacd", "sega32", "arcade", "mame", "neogeomvs", "neogeoaes", "neo-geo-cd", "turbografx-cd")
 
     fun quick(c: Context, id: String): Quick? {
         val v = p(c).getString("quick_$id", null)?.split(":") ?: return null
@@ -53,13 +57,14 @@ object Pad {
         return Quick(key, v[0] == "1")
     }
 
-    /** Dezelfde keuze bij de andere actie verdwijnt, anders doet één knop twee dingen. */
+    /** Dezelfde keuze bij een andere actie verdwijnt, anders doet één knop twee dingen. */
     fun setQuick(c: Context, id: String, q: Quick?) {
         val e = p(c).edit()
         if (q == null) e.remove("quick_$id") else {
-            val other = if (id == "save") "load" else "save"
-            val o = quick(c, other)
-            if (o != null && o.key == q.key && o.select == q.select) e.remove("quick_$other")
+            for (other in QUICK_IDS - id) {
+                val o = quick(c, other)
+                if (o != null && o.key == q.key && o.select == q.select) e.remove("quick_$other")
+            }
             e.putString("quick_$id", "${if (q.select) 1 else 0}:${q.key}")
         }
         e.apply()
