@@ -37,6 +37,8 @@ class Carousel(
     private var selected = start.coerceIn(0, platforms.size - 1)
     /** Waar we nu staan; schuift in stapjes naar [selected]. */
     private var position = selected.toFloat()
+    /** Kleur per systeem, ook nog bekend als de plaat al uit het geheugen is. */
+    private val colors = HashMap<String, Int>()
 
     /** Alleen de laatst gebruikte platen blijven in het geheugen. */
     private val pictures = object : java.util.LinkedHashMap<String, Bitmap>(8, 0.75f, true) {
@@ -81,6 +83,15 @@ class Carousel(
                 invalidate()
             }
         }
+    }
+
+    /** De achtergrondkleur van systeem [i]: de linkerrand van de plaat, net als op de telefoon. */
+    fun color(i: Int): Int? {
+        val p = platforms.getOrNull(i) ?: return null
+        colors[p.slug]?.let { return it }
+        pictures[p.slug]?.let { bmp -> return bmp.getPixel(2, bmp.height / 2).also { colors[p.slug] = it } }
+        val art = drawing(p)
+        return art.getPixel(art.width / 2, art.height / 4)
     }
 
     private fun drawing(p: Platform): Bitmap {

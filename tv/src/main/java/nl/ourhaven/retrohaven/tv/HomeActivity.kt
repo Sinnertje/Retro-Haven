@@ -84,8 +84,14 @@ class HomeActivity : AppCompatActivity() {
         val area = topArea ?: return
         val top = v === systems || v.parent === menu
         backdrop?.picture(!top)
+        if (!top) tint()
         val scroll = screen ?: return
         if (systems != null) scroll.post { scroll.smoothScrollTo(0, if (top) 0 else area.bottom) }
+    }
+
+    /** De kleur van het gekozen systeem achter verder spelen. */
+    private fun tint() {
+        systems?.color(system)?.let { backdrop?.tint(it) }
     }
 
     override fun onStop() {
@@ -239,6 +245,7 @@ class HomeActivity : AppCompatActivity() {
         val play = hero(under, g, heading)
         row(under, more, games.drop(1))
         backdrop?.show(g)
+        tint()
         return play
     }
 

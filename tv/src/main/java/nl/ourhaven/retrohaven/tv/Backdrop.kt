@@ -2,6 +2,7 @@ package nl.ourhaven.retrohaven.tv
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.os.Handler
 import android.os.Looper
@@ -46,11 +47,12 @@ class Backdrop(c: Context, private val sharp: Boolean = false) : FrameLayout(c) 
     private val main = Handler(Looper.getMainLooper())
     private var current = -1
     private var pending: Runnable? = null
+    private val shade = View(c)
+    private var tinted = false
 
     init {
         setBackgroundColor(Tv.BG)
         addView(image, LayoutParams(-1, -1))
-        val shade = View(c)
         val rgb = Tv.BG and 0x00FFFFFF
         shade.background = if (sharp) GradientDrawable(
             GradientDrawable.Orientation.LEFT_RIGHT,
@@ -60,7 +62,16 @@ class Backdrop(c: Context, private val sharp: Boolean = false) : FrameLayout(c) 
     }
 
     fun picture(on: Boolean) {
-        image.visibility = if (on) View.VISIBLE else View.INVISIBLE
+        image.visibility = if (on && !tinted) View.VISIBLE else View.INVISIBLE
+    }
+
+    /** Een effen kleur in plaats van het plaatje, naar onderen iets donkerder. */
+    fun tint(color: Int) {
+        tinted = true
+        fun dim(f: Float) = Color.rgb((Color.red(color) * f).toInt(), (Color.green(color) * f).toInt(), (Color.blue(color) * f).toInt())
+        background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(dim(0.85f), dim(0.5f)))
+        image.visibility = View.INVISIBLE
+        shade.visibility = View.GONE
     }
 
     fun show(g: Game) {
