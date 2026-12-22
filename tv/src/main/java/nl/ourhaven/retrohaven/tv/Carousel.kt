@@ -97,9 +97,7 @@ class Carousel(
             else -> return super.onKeyDown(keyCode, event)
         }
         val next = selected + step
-        // Bij het eerste systeem gaat links door naar het menu.
-        if (next < 0) return super.onKeyDown(keyCode, event)
-        if (next < platforms.size) {
+        if (next >= 0 && next < platforms.size) {
             selected = next
             onSelect(next)
             invalidate()

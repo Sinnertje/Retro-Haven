@@ -39,9 +39,10 @@ class HomeActivity : AppCompatActivity() {
     private var shown = ""
     private var error = ""
     private var backdrop: Backdrop? = null
-    /** De smalle balk links; klapt uit zodra je erin staat. */
-    private var rail: LinearLayout? = null
-    private var lastContent: View? = null
+    /** Het menu bovenin, over de draaimolen heen. */
+    private var menu: LinearLayout? = null
+    /** Draaimolen en menu samen: het eerste scherm. */
+    private var topArea: View? = null
     private var screen: ScrollView? = null
     private var systems: Carousel? = null
     private var coversChecked = false
@@ -56,10 +57,7 @@ class HomeActivity : AppCompatActivity() {
         window.decorView.viewTreeObserver.addOnGlobalFocusChangeListener { _, v ->
             val g = (v as? Tile)?.game ?: v?.tag as? Game
             if (g != null) backdrop?.show(g)
-            val inRail = v != null && v.parent === rail
-            if (v != null && !inRail) place(v)
-            if (!inRail) lastContent = v
-            openRail(inRail)
+            if (v != null) place(v)
         }
         build()
         load()
@@ -67,11 +65,11 @@ class HomeActivity : AppCompatActivity() {
 
     /** Boven: alleen de draaimolen op een rustige achtergrond. Eronder: verder spelen. */
     private fun place(v: View) {
-        val c = systems
-        val top = c != null && v === c
+        val area = topArea ?: return
+        val top = v === systems || v.parent === menu
         backdrop?.picture(!top)
         val scroll = screen ?: return
-        if (c != null) scroll.post { scroll.smoothScrollTo(0, if (top) 0 else c.bottom) }
+        if (systems != null) scroll.post { scroll.smoothScrollTo(0, if (top) 0 else area.bottom) }
     }
 
     override fun onStop() {
@@ -137,7 +135,7 @@ class HomeActivity : AppCompatActivity() {
         shown = signature()
         val col = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(84), dp(8), dp(32), dp(32))
+            setPadding(dp(32), dp(8), dp(32), dp(32))
             clipChildren = false
             clipToPadding = false
         }
@@ -150,15 +148,24 @@ class HomeActivity : AppCompatActivity() {
         val recent = Hidden.games(this, Local.recent(this))
         // Eerst de systemen, schermvullend; verder spelen staat een scherm lager.
         var carousel: Carousel? = null
+        val area = FrameLayout(this)
         if (platforms.isNotEmpty()) {
             val hint = if (recent.isEmpty()) "" else "\u25BC  Continue playing"
             val c = Carousel(this, platforms, system, hint, { system = it }) { grid(it.id, name = it.name) }
-            col.addView(c, LinearLayout.LayoutParams(-1, resources.displayMetrics.heightPixels).apply {
-                setMargins(-dp(20), -dp(8), -dp(32), 0)
-            })
+            c.id = View.generateViewId()
+            area.addView(c, FrameLayout.LayoutParams(-1, -1))
             carousel = c
             first = c
         }
+        val bar = buildMenu(carousel)
+        area.addView(bar, FrameLayout.LayoutParams(-1, -2))
+        // Zonder systemen (laden of geen verbinding) is het menu alles wat er bovenaan staat.
+        val height = if (carousel == null) -2 else resources.displayMetrics.heightPixels
+        col.addView(area, 0, LinearLayout.LayoutParams(-1, height).apply {
+            setMargins(-dp(32), -dp(8), -dp(32), 0)
+        })
+        topArea = area
+        if (first == null && error.isEmpty() && recent.isEmpty()) first = bar.getChildAt(0)
         // Minstens een scherm hoog, zodat er niets van de draaimolen blijft staan als je hier bent.
         val below = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -178,77 +185,68 @@ class HomeActivity : AppCompatActivity() {
             addView(col)
         }
         back.addView(scroll, FrameLayout.LayoutParams(-1, -1))
-        val home = first
-        back.addView(buildRail {
-            scroll.smoothScrollTo(0, 0)
-            home?.requestFocus()
-        }, FrameLayout.LayoutParams(dp(RAIL_CLOSED), -1))
         screen = scroll
         setContentView(back)
         recent.firstOrNull()?.let { back.show(it) }
         first?.requestFocus()
     }
 
-    private fun buildRail(home: () -> Unit): View {
+    /** Tekstmenu bovenin. Onder "Systems" staat een streep, het gekozen item krijgt een wit vlak. */
+    private fun buildMenu(carousel: Carousel?): LinearLayout {
         val bar = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(8), dp(20), dp(8), dp(20))
-            setBackgroundColor((Tv.PANEL and 0x00FFFFFF) or (0xE6 shl 24))
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(dp(40), dp(20), dp(32), dp(12))
         }
-        bar.addView(ImageView(this).apply { setImageResource(R.drawable.logo) },
-            LinearLayout.LayoutParams(dp(36), dp(36)).apply { marginStart = dp(6) })
-        bar.addView(View(this), LinearLayout.LayoutParams(1, 0, 1f))
-        val items = ArrayList<View>()
-        fun tool(text: String, icon: Int, action: () -> Unit) {
-            val v = button("", false, action)
+        val items = ArrayList<TextView>()
+        fun tool(text: String, current: Boolean, action: () -> Unit) {
+            val v = TextView(this)
             v.id = View.generateViewId()
-            v.tag = text
-            v.contentDescription = text
-            v.gravity = Gravity.START or Gravity.CENTER_VERTICAL
-            v.setPadding(dp(14), dp(10), dp(10), dp(10))
-            v.maxLines = 1
-            v.setCompoundDrawablesRelativeWithIntrinsicBounds(icon, 0, 0, 0)
-            v.compoundDrawablePadding = dp(12)
-            v.margins(t = 8, w = -1)
-            // Naar rechts: terug naar waar je was.
-            v.setOnKeyListener { _, code, e ->
-                val back = lastContent
-                if (code != KeyEvent.KEYCODE_DPAD_RIGHT || back == null || !back.isAttachedToWindow) return@setOnKeyListener false
-                if (e.action == KeyEvent.ACTION_DOWN) back.requestFocus()
-                true
+            v.text = text
+            v.textSize = 16f
+            v.typeface = android.graphics.Typeface.DEFAULT_BOLD
+            v.setPadding(dp(12), dp(6), dp(12), dp(8))
+            v.isFocusable = true
+            v.isClickable = true
+            v.setOnClickListener { action() }
+            fun paint(focused: Boolean) {
+                v.setTextColor(if (focused) Color.BLACK else if (current) Color.WHITE else Color.argb(185, 255, 255, 255))
+                v.setShadowLayer(if (focused) 0f else dp(4).toFloat(), 0f, dp(1).toFloat(), Color.argb(150, 0, 0, 0))
+                v.background = when {
+                    focused -> box(Color.WHITE, 20)
+                    current -> LayerDrawable(arrayOf<Drawable>(box(Color.WHITE, 2))).apply {
+                        setLayerGravity(0, Gravity.BOTTOM or Gravity.FILL_HORIZONTAL)
+                        setLayerHeight(0, dp(3))
+                        setLayerInset(0, dp(12), 0, dp(12), 0)
+                    }
+                    else -> null
+                }
+                // Een nieuwe achtergrond zet de marges opnieuw.
+                v.setPadding(dp(12), dp(6), dp(12), dp(8))
             }
-            bar.addView(v)
+            paint(false)
+            v.setOnFocusChangeListener { _, has -> paint(has) }
+            carousel?.let { v.nextFocusDownId = it.id }
+            bar.addView(v, LinearLayout.LayoutParams(-2, -2).apply { marginEnd = dp(8) })
             items.add(v)
         }
-        tool("Home", R.drawable.ic_home, home)
-        tool("Search", R.drawable.ic_search) { grid(search = true) }
-        tool("Favorites", R.drawable.ic_star) { startActivity(Intent(this, GridActivity::class.java).putExtra("favorites", true)) }
-        tool("Controller", R.drawable.ic_pad) { startActivity(Intent(this, PadActivity::class.java)) }
-        tool("Storage", R.drawable.ic_storage) { Downloads.show(this) }
-        tool("Settings", R.drawable.ic_settings) {
+        tool("Systems", true) { carousel?.requestFocus() }
+        tool("Search", false) { grid(search = true) }
+        tool("Favorites", false) { startActivity(Intent(this, GridActivity::class.java).putExtra("favorites", true)) }
+        tool("Controller", false) { startActivity(Intent(this, PadActivity::class.java)) }
+        tool("Storage", false) { Downloads.show(this) }
+        tool("Settings", false) {
             Settings.show(this, allPlatforms) {
                 platforms = Hidden.platforms(this, allPlatforms)
                 system = 0
                 build()
             }
         }
-        tool("Update", R.drawable.ic_update) { Updater.check(this) }
-        items.first().nextFocusUpId = items.first().id
-        items.last().nextFocusDownId = items.last().id
-        bar.addView(View(this), LinearLayout.LayoutParams(1, 0, 1f))
-        rail = bar
+        tool("Update", false) { Updater.check(this) }
+        items.first().nextFocusLeftId = items.first().id
+        items.last().nextFocusRightId = items.last().id
+        carousel?.nextFocusUpId = items.first().id
+        menu = bar
         return bar
-    }
-
-    private fun openRail(open: Boolean) {
-        val bar = rail ?: return
-        val width = dp(if (open) RAIL_OPEN else RAIL_CLOSED)
-        if (bar.layoutParams.width == width) return
-        for (i in 0 until bar.childCount) {
-            val v = bar.getChildAt(i) as? TextView ?: continue
-            v.text = if (open) v.tag as String else ""
-        }
-        bar.layoutParams = bar.layoutParams.apply { this.width = width }
     }
 
     private fun grid(platformId: Int = -1, search: Boolean = false, name: String = "") {
@@ -346,8 +344,6 @@ class HomeActivity : AppCompatActivity() {
     }
 
     private companion object {
-        const val RAIL_CLOSED = 64
-        const val RAIL_OPEN = 180
         /** Gekozen systeem in de draaimolen, zodat je er terugkomt na opnieuw opbouwen. */
         var system = 0
     }
