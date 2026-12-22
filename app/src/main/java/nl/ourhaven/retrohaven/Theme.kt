@@ -169,7 +169,7 @@ object Themes {
     fun names(c: Context): List<String> = all(c).map { it.name }
     private fun prefs(c: Context) = c.getSharedPreferences("retro", Context.MODE_PRIVATE)
     private fun current(c: Context): Palette {
-        val id = prefs(c).getString("theme", "neon")
+        val id = prefs(c).getString("theme", "pictures")
         val l = all(c)
         return l.firstOrNull { it.id == id } ?: l[0]
     }
