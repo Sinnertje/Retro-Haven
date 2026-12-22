@@ -18,12 +18,27 @@ object Settings {
     const val PICTURE = 3
     const val COVER = 4
     const val ARCADE = 5
+    const val HANDHELD_GB = 6
+    const val HANDHELD_GBA = 7
+    const val HANDHELD_GG = 8
     val SCREENS = arrayOf(
         "Original", "Stretch to fit", "Border: console color", "Border: console picture",
-        "Border: game cover", "Border: arcade cabinet"
+        "Border: game cover", "Border: arcade cabinet",
+        "Handheld: Game Boy", "Handheld: Game Boy Advance", "Handheld: Game Gear"
     )
     fun screen(c: Context): Int = p(c).getInt("screen", ORIGINAL).coerceIn(0, SCREENS.size - 1)
     fun setScreen(c: Context, i: Int) = p(c).edit().putInt("screen", i).apply()
+
+    /** Kleuren voor oude Game Boy-games. */
+    val GB_COLORS = arrayOf("Gray", "Green", "Color")
+    fun gbColors(c: Context): Int = p(c).getInt("gb_colors", 0).coerceIn(0, GB_COLORS.size - 1)
+    fun setGbColors(c: Context, i: Int) = p(c).edit().putInt("gb_colors", i).apply()
+
+    fun gbaFix(c: Context): Boolean = p(c).getBoolean("gba_fix", false)
+    fun setGbaFix(c: Context, on: Boolean) = p(c).edit().putBoolean("gba_fix", on).apply()
+
+    fun sharp(c: Context): Boolean = p(c).getBoolean("sharp", false)
+    fun setSharp(c: Context, on: Boolean) = p(c).edit().putBoolean("sharp", on).apply()
 
     /** Na hoeveel minuten niets doen de filmpjes beginnen; 0 = uit. */
     fun screensaver(c: Context): Int = p(c).getInt("screensaver", 3)
@@ -40,7 +55,7 @@ object Settings {
             row.value = onOff(autoSave(a))
         }
         menu.row("moon", "Screensaver with videos", minutesText(screensaver(a))) { screensaverChoice(a, it) }
-        menu.row("screen", "Screen while playing", SCREENS[screen(a)].removePrefix("Border: ")) { screenChoice(a, it) }
+        menu.row("screen", "Screen while playing", SCREENS[screen(a)].removePrefix("Border: ").removePrefix("Handheld: ")) { screenChoice(a, it) }
         menu.line()
         menu.row("grid", "Show systems", "\u203A") { systems(a, platforms, changed) }
         menu.row("info", "Credits", "\u203A") { credits(a) }
@@ -53,7 +68,7 @@ object Settings {
         for ((i, name) in SCREENS.withIndex()) {
             menu.row(if (i == now) "check" else "screen", name) {
                 setScreen(a, i)
-                from.value = name.removePrefix("Border: ")
+                from.value = name.removePrefix("Border: ").removePrefix("Handheld: ")
                 menu.dismiss()
             }
         }

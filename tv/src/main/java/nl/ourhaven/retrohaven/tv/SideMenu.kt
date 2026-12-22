@@ -76,6 +76,12 @@ class MenuIcon(private val kind: String) : Drawable() {
                 if (kind == "star") paint.style = Paint.Style.FILL else paint.strokeWidth = 2f
                 canvas.drawPath(path, paint)
             }
+            "sharp" -> { box(-12f, -12f, 12f, 12f); shape(-12f, -12f, 0f, -12f, 0f, 0f, -12f, 0f); shape(0f, 0f, 12f, 0f, 12f, 12f, 0f, 12f) }
+            "palette" -> {
+                canvas.drawCircle(0f, 0f, 12f, paint)
+                paint.style = Paint.Style.FILL
+                canvas.drawCircle(-5f, -3f, 2.5f, paint); canvas.drawCircle(3f, -6f, 2.5f, paint); canvas.drawCircle(5f, 4f, 2.5f, paint)
+            }
             "screen" -> { box(-14f, -11f, 14f, 7f, 2f); line(-6f, 13f, 6f, 13f) }
             "quit" -> { line(-10f, -10f, 10f, 10f); line(-10f, 10f, 10f, -10f) }
             "moon" -> {

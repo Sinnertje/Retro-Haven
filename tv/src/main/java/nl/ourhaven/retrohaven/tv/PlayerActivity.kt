@@ -81,7 +81,11 @@ class PlayerActivity : AppCompatActivity() {
     private var artPicture: Bitmap? = null
     /** Het rijtje met schermkeuzes naast het pauzemenu. */
     private lateinit var screens: View
+    private lateinit var screenList: LinearLayout
     private lateinit var screenRow: MenuRow
+    private var gbRow: MenuRow? = null
+    private var gbaRow: MenuRow? = null
+    private var sharpOn = false
     private val thumbs = ArrayList<View>()
     /** Grootte van het bestand dat nu binnenkomt (game, emulator of BIOS), 0 als de server die niet noemt. */
     @Volatile
@@ -521,6 +525,7 @@ class PlayerActivity : AppCompatActivity() {
                     web.evaluateJavascript(HIDE_TOUCH, null)
                     web.evaluateJavascript(NO_WEB_GAMEPADS, null)
                     applyResume()
+                    applyPicture()
                     main.post(fit)
                 } else {
                     if (state != null) showState(state)
@@ -556,6 +561,28 @@ class PlayerActivity : AppCompatActivity() {
                 }
             }
         }.start()
+    }
+
+    /** Scherpe pixels en de kleuren van Game Boy (Advance); kan tijdens het spelen. */
+    private fun applyPicture() {
+        val on = Settings.sharp(this)
+        if (on != sharpOn) {
+            sharpOn = on
+            val script = if (on) {
+                "e.config.shaders=e.config.shaders||{};" +
+                    "e.config.shaders['retro-sharp']={shader:{type:'text',value:" + JSONObject.quote(SHARP_PRESET) + "}," +
+                    "resources:[{name:'retro-sharp.glsl',type:'text',value:" + JSONObject.quote(SHARP_SHADER) + "}]};" +
+                    "try{e.Module.FS.mkdir('/shader');}catch(x){}e.enableShader('retro-sharp');"
+            } else "e.enableShader('disabled');"
+            web.evaluateJavascript("try{var e=window.EJS_emulator;$script}catch(x){console.error('shader: '+x);}", null)
+        }
+        val gb = Settings.gbColors(this)
+        val colorization = if (gb == 0) "disabled" else if (gb == 1) "internal" else "auto"
+        val gba = if (Settings.gbaFix(this)) "GBA" else "OFF"
+        web.evaluateJavascript(
+            "try{var g=EJS_emulator.gameManager;g.setVariable('gambatte_gb_internal_palette','GB - DMG');" +
+                "g.setVariable('gambatte_gb_colorization','$colorization');g.setVariable('mgba_color_correction','$gba');}catch(e){}", null
+        )
     }
 
     private fun newBorders(style: Int) = Borders(this, style).also {
@@ -602,7 +629,19 @@ class PlayerActivity : AppCompatActivity() {
         val w = minOf(boxW, boxH * aspect)
         val h = w / aspect
         if (w < 1f || h < 1f) return
-        if (screenStyle == Settings.STRETCH) {
+        if (screenStyle >= Settings.HANDHELD_GB) {
+            // Het beeld iets kleiner en in het midden, zodat de handheld eromheen past.
+            var high2 = high * 0.84f
+            if (high2 * aspect > wide * 0.68f) high2 = wide * 0.68f / aspect
+            val wide2 = high2 * aspect
+            web.pivotX = cx
+            web.pivotY = cy
+            web.translationX = wide / 2 - cx
+            web.translationY = high / 2 - cy
+            web.scaleX = high2 / h
+            web.scaleY = high2 / h
+            borders?.place(android.graphics.RectF((wide - wide2) / 2, (high - high2) / 2, (wide + wide2) / 2, (high + high2) / 2))
+        } else if (screenStyle == Settings.STRETCH) {
             web.pivotX = cx
             web.pivotY = cy
             web.translationX = wide / 2 - cx
@@ -872,6 +911,24 @@ class PlayerActivity : AppCompatActivity() {
             row.value = if (fast) "On" else "Off"
         }.value = "Off"
         screenRow = add("screen", "Screen") { openScreens() }
+        add("sharp", "Sharp pixels") { row ->
+            val on = !Settings.sharp(this)
+            Settings.setSharp(this, on)
+            row.value = if (on) "On" else "Off"
+            applyPicture()
+        }.value = if (Settings.sharp(this)) "On" else "Off"
+        // Alleen bij de systemen waar het iets doet; welk systeem dit is weten we pas later.
+        gbRow = add("palette", "Game Boy colors") { row ->
+            Settings.setGbColors(this, (Settings.gbColors(this) + 1) % Settings.GB_COLORS.size)
+            row.value = Settings.GB_COLORS[Settings.gbColors(this)]
+            applyPicture()
+        }.apply { value = Settings.GB_COLORS[Settings.gbColors(this@PlayerActivity)] }
+        gbaRow = add("palette", "GBA color fix") { row ->
+            val on = !Settings.gbaFix(this)
+            Settings.setGbaFix(this, on)
+            row.value = if (on) "On" else "Off"
+            applyPicture()
+        }.apply { value = if (Settings.gbaFix(this@PlayerActivity)) "On" else "Off" }
         add("pad", "Controls") { showControls() }
         card.menuLine()
         add("restart", "Restart game") {
@@ -880,7 +937,13 @@ class PlayerActivity : AppCompatActivity() {
         }
         favorite = add("nostar", "Favorite") { toggleFavorite() }
         add("quit", "Quit game") { quit() }
-        screens = menuPanel().apply { visibility = View.GONE }
+        screenList = menuPanel()
+        screens = android.widget.ScrollView(this).apply {
+            isFocusable = false
+            isFillViewport = true
+            visibility = View.GONE
+            addView(screenList)
+        }
         return FrameLayout(this).apply {
             setBackgroundColor(Color.argb(60, 0, 0, 0))
             isClickable = true
@@ -895,11 +958,11 @@ class PlayerActivity : AppCompatActivity() {
         }
     }
 
-    private fun screenName(i: Int) = Settings.SCREENS[i].removePrefix("Border: ").replaceFirstChar { it.uppercase() }
+    private fun screenName(i: Int) = Settings.SCREENS[i].removePrefix("Border: ").removePrefix("Handheld: ").replaceFirstChar { it.uppercase() }
 
     /** De plaatjes worden elke keer opnieuw gemaakt, met de hoes en console van deze game. */
     private fun openScreens() {
-        val panel = screens as LinearLayout
+        val panel = screenList
         panel.removeAllViews()
         thumbs.clear()
         panel.gravity = Gravity.CENTER_HORIZONTAL
@@ -918,8 +981,10 @@ class PlayerActivity : AppCompatActivity() {
                 val sides = newBorders(i)
                 frame.addView(sides, FrameLayout.LayoutParams(-1, -1))
                 val wide = dp(88).toFloat()
-                val game = dp(50) * 4f / 3f
-                sides.place(android.graphics.RectF((wide - game) / 2, 0f, (wide + game) / 2, dp(50).toFloat()))
+                val high = dp(50).toFloat()
+                val small = if (i >= Settings.HANDHELD_GB) high * 0.76f else high
+                val game = small * 4f / 3f
+                sides.place(android.graphics.RectF((wide - game) / 2, (high - small) / 2, (wide + game) / 2, (high + small) / 2))
             }
             frame.tvFocus(1.1f, 4)
             frame.id = View.generateViewId()
@@ -987,6 +1052,8 @@ class PlayerActivity : AppCompatActivity() {
         pause(true)
         favoriteText()
         screenRow.value = screenName(screenStyle)
+        gbRow?.visibility = if (slug == "gb") View.VISIBLE else View.GONE
+        gbaRow?.visibility = if (slug == "gba") View.VISIBLE else View.GONE
         screens.visibility = View.GONE
         menu.visibility = View.VISIBLE
         resume.requestFocus()
@@ -1080,6 +1147,57 @@ class PlayerActivity : AppCompatActivity() {
             "var r=(e.canvas||document.querySelector('canvas')).getBoundingClientRect(),W=window.innerWidth,H=window.innerHeight;" +
             "return [a,r.left/W,r.top/H,r.width/W,r.height/H];}catch(x){return null;}})()"
         /** De app geeft de knoppen zelf door; anders zou elke druk dubbel tellen. */
+        /** Scherp vergroten, met alleen op de randen van een pixel een zachte overgang. */
+        const val SHARP_PRESET = "shaders = \"1\"\nshader0 = \"retro-sharp.glsl\"\nfilter_linear0 = \"true\"\n"
+        val SHARP_SHADER = """
+#if defined(VERTEX)
+#if __VERSION__ >= 130
+#define VARY out
+#define ATTR in
+#else
+#define VARY varying
+#define ATTR attribute
+#endif
+ATTR vec4 VertexCoord;
+ATTR vec4 TexCoord;
+VARY vec2 vTex;
+uniform mat4 MVPMatrix;
+void main() {
+    gl_Position = MVPMatrix * VertexCoord;
+    vTex = TexCoord.xy;
+}
+#elif defined(FRAGMENT)
+#ifdef GL_ES
+#ifdef GL_FRAGMENT_PRECISION_HIGH
+precision highp float;
+#else
+precision mediump float;
+#endif
+#endif
+#if __VERSION__ >= 130
+#define VARY in
+#define TEX texture
+out vec4 FragColor;
+#else
+#define VARY varying
+#define TEX texture2D
+#define FragColor gl_FragColor
+#endif
+uniform sampler2D Texture;
+uniform vec2 TextureSize;
+uniform vec2 InputSize;
+uniform vec2 OutputSize;
+VARY vec2 vTex;
+void main() {
+    vec2 texel = vTex * TextureSize;
+    vec2 scale = max(floor(OutputSize / InputSize), vec2(1.0));
+    vec2 region = 0.5 - 0.5 / scale;
+    vec2 center = fract(texel) - 0.5;
+    vec2 f = (center - clamp(center, -region, region)) * scale + 0.5;
+    FragColor = vec4(TEX(Texture, (floor(texel) + f) / TextureSize).rgb, 1.0);
+}
+#endif
+"""
         const val NO_WEB_GAMEPADS = "try{navigator.getGamepads=function(){return [];};}catch(e){}"
 
         /** Draait het spel al, en zo niet: welke laadmelding toont de speler (los van de taal). */

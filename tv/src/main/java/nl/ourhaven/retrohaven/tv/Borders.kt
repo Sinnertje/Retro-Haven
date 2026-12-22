@@ -52,6 +52,9 @@ class Borders(context: Context, private val style: Int) : View(context) {
             Settings.PICTURE -> picture?.let { sides(canvas, it) } ?: gradient(canvas)
             Settings.COVER -> cover?.let { whole(canvas, it) } ?: gradient(canvas)
             Settings.ARCADE -> cabinet(canvas)
+            Settings.HANDHELD_GB -> handheld(canvas, Color.rgb(188, 186, 178), Color.rgb(140, 138, 132), Color.rgb(48, 46, 52), Color.rgb(150, 44, 86))
+            Settings.HANDHELD_GBA -> handheld(canvas, Color.rgb(86, 74, 160), Color.rgb(58, 48, 116), Color.rgb(214, 212, 222), Color.rgb(214, 212, 222))
+            Settings.HANDHELD_GG -> handheld(canvas, Color.rgb(34, 34, 40), Color.rgb(72, 72, 84), Color.rgb(92, 92, 104), Color.rgb(92, 92, 104))
         }
         canvas.restore()
         // Een dun randje om het spelbeeld.
@@ -107,6 +110,48 @@ class Borders(context: Context, private val style: Int) : View(context) {
         dst.set(0f, 0f, width.toFloat(), height.toFloat())
         part(canvas, bmp, 0f, 1f)
         shade(canvas, 115)
+    }
+
+    /** Een eigen getekende handheld om het beeld: kruis links, twee knoppen rechts. */
+    private fun handheld(canvas: Canvas, body: Int, edge: Int, cross: Int, buttons: Int) {
+        val w = width.toFloat()
+        val h = height.toFloat()
+        val unit = h / 720f
+        canvas.drawColor(Color.rgb(10, 10, 14))
+        val shell = RectF(8 * unit, 8 * unit, w - 8 * unit, h - 8 * unit)
+        paint.color = body
+        canvas.drawRoundRect(shell, 60 * unit, 60 * unit, paint)
+        paint.style = Paint.Style.STROKE
+        paint.strokeWidth = 6 * unit
+        paint.color = edge
+        canvas.drawRoundRect(shell, 60 * unit, 60 * unit, paint)
+        paint.style = Paint.Style.FILL
+        // Donkere rand om het scherm.
+        paint.color = Color.rgb(26, 26, 34)
+        val glass = RectF(game.left - 24 * unit, game.top - 28 * unit, game.right + 24 * unit, game.bottom + 28 * unit)
+        canvas.drawRoundRect(glass, 22 * unit, 22 * unit, paint)
+
+        val side = glass.left
+        if (side < w * 0.05f) return
+        val left = 8 * unit + (side - 8 * unit) / 2
+        val right = w - left
+        val arm = minOf(58 * unit, (side - 24 * unit) / 3)
+        val mid = h * 0.46f
+        paint.color = cross
+        canvas.drawRoundRect(left - arm * 1.4f, mid - arm / 2, left + arm * 1.4f, mid + arm / 2, arm * 0.16f, arm * 0.16f, paint)
+        canvas.drawRoundRect(left - arm / 2, mid - arm * 1.4f, left + arm / 2, mid + arm * 1.4f, arm * 0.16f, arm * 0.16f, paint)
+        val r = minOf(36 * unit, (side - 24 * unit) / 5)
+        paint.color = buttons
+        canvas.drawCircle(right - r * 1.15f, mid + r, r, paint)
+        canvas.drawCircle(right + r * 1.15f, mid - r, r, paint)
+        paint.color = edge
+        paint.strokeWidth = 7 * unit
+        for (i in 0 until 5) {
+            val x = right - r * 1.4f + i * r * 0.6f
+            canvas.drawLine(x, h * 0.84f, x + r * 0.8f, h * 0.75f, paint)
+        }
+        paint.color = Color.rgb(230, 60, 60)
+        canvas.drawCircle(left, h * 0.12f, 7 * unit, paint)
     }
 
     /** Donkere speelhalkast met drie gekleurde banen aan elke kant. */
