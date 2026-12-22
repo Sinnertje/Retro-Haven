@@ -205,6 +205,7 @@ class HomeActivity : AppCompatActivity() {
         tool("Favorites", R.drawable.ic_star) { startActivity(Intent(this, GridActivity::class.java).putExtra("favorites", true)) }
         tool("Controller", R.drawable.ic_pad) { startActivity(Intent(this, PadActivity::class.java)) }
         tool("Storage", R.drawable.ic_storage) { Downloads.show(this) }
+        tool("Settings", R.drawable.ic_settings) { Settings.show(this) }
         tool("Update", R.drawable.ic_update) { Updater.check(this) }
         items.first().nextFocusUpId = items.first().id
         items.last().nextFocusDownId = items.last().id

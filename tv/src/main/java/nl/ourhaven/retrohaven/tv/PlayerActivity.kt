@@ -774,6 +774,10 @@ class PlayerActivity : AppCompatActivity() {
     private fun quit() {
         if (quitting) return
         quitting = true
+        if (!Settings.autoSave(this)) {
+            goHome()
+            return
+        }
         emulator("['save state','savestate']", "Saving state...") { ok ->
             if (ok) main.postDelayed({ goHome() }, 1500) else goHome()
         }
