@@ -88,12 +88,12 @@ class ContinuePage(
         setPadding(0, c.dp(16), 0, c.dp(72))
     }
 
-    fun show(style: Int, tab: Int, items: List<Game>, hint: String) {
-        val next = "$style|$tab|$hint|" + items.joinToString(",") { "${it.id}:${sub(it)}" }
+    fun show(style: Int, tab: Int, items: List<Game>, hint: String, heading: String) {
+        val next = "$style|$tab|$hint|$heading|" + items.joinToString(",") { "${it.id}:${sub(it)}" }
         if (next == signature) return
         signature = next
         removeAllViews()
-        addView(text("Continue playing", 19f, true), LayoutParams(-2, -2))
+        addView(text(heading, 19f, true), LayoutParams(-2, -2))
         if (style == 1) addView(tabs(tab), LayoutParams(-2, -2).apply { topMargin = context.dp(12) })
         if (items.isEmpty()) {
             val empty = text(hint, 14f, false)

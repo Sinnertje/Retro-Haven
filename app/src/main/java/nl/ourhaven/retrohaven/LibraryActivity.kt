@@ -167,6 +167,10 @@ class LibraryActivity : AppCompatActivity() {
     private val windowStrip = EdgeStrip()
     /** Kleur van het laatst bekeken systeem; Favorites, Collections en Search nemen die over. */
     private var systemColor: Int? = null
+    private var continueSystem: Int? = null
+    private val systemNew = HashMap<Int, List<Game>>()
+    private val systemPicks = HashMap<Int, List<Game>>()
+    private val systemLoading = HashSet<Int>()
     private val contentStrip = EdgeStrip()
     /** Continue playing onder de plaat; de stijl (A of C) kies je bij Settings. */
     private val continuePage: ContinuePage by lazy {
@@ -196,12 +200,53 @@ class LibraryActivity : AppCompatActivity() {
 
     private fun homeStyle() = Local.getInt(this, "home_style", 0)
 
+    /** Continue playing hoort bij het systeem van de plaat erboven. */
     private fun refreshContinue() {
         if (!C.PICTURES || mode != Mode.SYSTEMS) return
+        val pid = continueSystem ?: shown.firstOrNull()?.id ?: return
         val style = homeStyle()
-        val items = if (style == 0) Local.recent(this).filter { !hiddenIds.contains(it.platformId) } else recent.toList()
-        val hint = if (style == 0 || railTab == 0) "Games you play show up here." else railHint.text.toString()
-        continuePage.show(style, railTab, items, hint)
+        val tab = if (style == 0) 0 else railTab
+        var heading = "Continue playing"
+        var hint = "Nothing here yet."
+        val items: List<Game> = when (tab) {
+            1 -> systemNew[pid] ?: emptyList<Game>().also { hint = "Loading..."; loadSystemGames(pid, true) }
+            2 -> Local.playTimes(this).filter { it.first.platformId == pid }.sortedByDescending { it.second }
+                .map { it.first }.take(14).also { hint = "Play a few games first." }
+            3 -> systemPicks[pid] ?: emptyList<Game>().also { hint = "Loading..."; loadSystemGames(pid, false) }
+            else -> Local.recentFor(this, pid).ifEmpty {
+                // Nog niets gespeeld op dit systeem: een paar willekeurige games om te proberen.
+                heading = "Try one of these"
+                systemPicks[pid] ?: emptyList<Game>().also { hint = "Loading..."; loadSystemGames(pid, false) }
+            }
+        }
+        continuePage.show(style, tab, items, hint, heading)
+    }
+
+    /** Haalt voor een systeem de nieuwste games op, of een willekeurig greepje. */
+    private fun loadSystemGames(pid: Int, newest: Boolean) {
+        val target = if (newest) systemNew else systemPicks
+        val key = if (newest) -pid - 1 else pid
+        if (!systemLoading.add(key)) return
+        io.execute {
+            var result: List<Game>? = null
+            try {
+                result = if (newest) {
+                    Api.games(base, token, pid, null, 0, 14, "", false, "created_at", "desc").items
+                } else {
+                    val total = Api.games(base, token, pid, null, 0, 1, "").total
+                    val off = if (total > 12) (0..(total - 12)).random() else 0
+                    Api.games(base, token, pid, null, off, 12, "").items.shuffled()
+                }
+            } catch (e: Exception) {
+                // bij de volgende veeg opnieuw
+            }
+            main.post {
+                systemLoading.remove(key)
+                val list = result ?: return@post
+                target[pid] = list
+                refreshContinue()
+            }
+        }
     }
     /** Laat het startscherm van Console Pictures per heel scherm verspringen: plaat of Continue playing. */
     private val homeSnap = PagerSnapHelper()
@@ -236,7 +281,7 @@ class LibraryActivity : AppCompatActivity() {
         base = Store.base(this)
         sortIdx = Local.getInt(this, "sort", 0).coerceIn(0, sortNames.size - 1)
         viewMode = Local.getInt(this, "view", 0).coerceIn(0, 2)
-        railTab = if (Local.recent(this).isEmpty()) 1 else 0
+        railTab = if (C.PICTURES || Local.recent(this).isNotEmpty()) 0 else 1
 
         val root = LinearLayout(this).apply {
             rootBox = this
@@ -1258,7 +1303,14 @@ class LibraryActivity : AppCompatActivity() {
         fun mix(from: Int, to: Int?) = if (to == null) from else blend(to, from, t)
         rootBox.setBackgroundColor(mix(a.color, b?.color))
         systemColor = blend((if (b != null && t > 0.5f) b else a).color, Color.BLACK, 0.7f)
-        continuePage.edge = (if (b != null && t > 0.5f) b else a).bottomSlice()
+        val dominant = if (b != null && t > 0.5f) b else a
+        continuePage.edge = dominant.bottomSlice()
+        val id = dominant.systemId
+        if (id != null && id != continueSystem) {
+            continueSystem = id
+            // Niet meteen: dit kan tijdens het opbouwen van het scherm lopen.
+            main.post { refreshContinue() }
+        }
         // De strook bij de camera zit boven de inhoud en kleurt apart mee.
         // Elke plaat tekent zijn eigen stuk van de strook, op de plek waar hij nu staat.
         val parts = listOfNotNull(a, b).map { EdgeStrip.Part(it.topSlice(), it.topColor, it.left, it.width) }
@@ -1919,7 +1971,7 @@ class LibraryActivity : AppCompatActivity() {
         override fun onBindViewHolder(h: RecyclerView.ViewHolder, pos: Int) {
             val p = shown[pos]
             val page = h.itemView as SystemPage
-            page.bind(p, pos, shown.size, Local.recent(this@LibraryActivity).isNotEmpty(), base, token)
+            page.bind(p, pos, shown.size, Local.recentFor(this@LibraryActivity, p.id).isNotEmpty(), base, token)
             page.onColor = { updateHomeColor() }
             page.setOnClickListener { openPlatform(p) }
             page.setOnLongClickListener { confirmHide(p); true }

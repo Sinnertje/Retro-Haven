@@ -7,6 +7,8 @@ import org.json.JSONObject
 /** Favorieten en laatst gespeeld; bewaard op de telefoon zelf. */
 object Local {
     private const val MAX_RECENT = 12
+    /** Totaal onthouden; per systeem blijven er MAX_RECENT, zodat het ene systeem het andere niet verdringt. */
+    private const val MAX_STORED = 240
 
     private fun p(c: Context) = c.getSharedPreferences("retro_local", Context.MODE_PRIVATE)
 
@@ -52,13 +54,22 @@ object Local {
         }
     }
 
-    fun recent(c: Context): List<Game> = read(c, "recent")
+    fun recent(c: Context): List<Game> = read(c, "recent").take(MAX_RECENT)
+
+    /** Laatst gespeeld op een systeem. */
+    fun recentFor(c: Context, platformId: Int): List<Game> = read(c, "recent").filter { it.platformId == platformId }
 
     fun addRecent(c: Context, g: Game) {
         val list = read(c, "recent")
         list.removeAll { it.id == g.id }
         list.add(0, g)
-        while (list.size > MAX_RECENT) list.removeAt(list.size - 1)
+        val perSystem = HashMap<Int, Int>()
+        list.removeAll { game ->
+            val n = (perSystem[game.platformId] ?: 0) + 1
+            perSystem[game.platformId] = n
+            n > MAX_RECENT
+        }
+        while (list.size > MAX_STORED) list.removeAt(list.size - 1)
         write(c, "recent", list)
     }
 

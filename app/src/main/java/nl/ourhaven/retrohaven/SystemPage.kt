@@ -81,6 +81,8 @@ class SystemPage(context: Context) : FrameLayout(context) {
         addView(count, LayoutParams(-1, -2, Gravity.BOTTOM).apply { bottomMargin = context.dp(70) })
     }
 
+    val systemId: Int? get() = platform?.id
+
     fun bind(p: Platform, position: Int, total: Int, more: Boolean, base: String, token: String?) {
         platform = p
         this.base = base
@@ -88,7 +90,7 @@ class SystemPage(context: Context) : FrameLayout(context) {
         paint(blend(accentFor(p.slug.ifBlank { p.name }), Color.BLACK, 0.6f))
         name.text = p.name
         Img.load(icon, if (p.slug.isNotBlank()) "$base/assets/platforms/${p.slug}.ico" else null, base, token)
-        val hint = if (more) "\n\u25B2  Continue playing" else ""
+        val hint = if (more) "\n\u25B2  Continue playing" else "\n\u25B2  Try a game"
         count.text = "${p.count} ${T.unit()}  \u2022  ${position + 1} / $total$hint"
         wanted = ""
         picture.setImageDrawable(null)
