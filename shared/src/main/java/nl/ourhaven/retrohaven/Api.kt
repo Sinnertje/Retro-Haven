@@ -24,7 +24,8 @@ data class SaveInfo(val saves: Int, val states: Int) {
 data class GameInfo(
     val platform: String, val year: String, val date: String, val genres: String, val size: String, val summary: String,
     val players: String, val ageRating: String, val developers: String, val publishers: String, val companies: String,
-    val rating: String = "", val screenshots: List<String> = emptyList(), val manual: String = ""
+    val rating: String = "", val screenshots: List<String> = emptyList(), val manual: String = "",
+    val slug: String = "", val video: String = "", val coverLarge: String = ""
 )
 
 data class SaveItem(val kind: String, val id: Int, val name: String, val date: String, val sortKey: String, val thumb: String?, val url: String? = null, val emulator: String = "")
@@ -298,7 +299,11 @@ object Api {
             date = java.time.format.DateTimeFormatter.ofLocalizedDate(java.time.format.FormatStyle.MEDIUM).format(d)
         }
         val bytes = o.optLong("fs_size_bytes", 0L)
-        val size = if (bytes > 0) "%.1f MB".format(bytes / 1048576.0) else ""
+        val size = when {
+            bytes >= 1048576L -> "%.1f MB".format(bytes / 1048576.0)
+            bytes > 0 -> "${(bytes + 1023) / 1024} KB"
+            else -> ""
+        }
         val players = pick("player_count").joinToString(", ")
         // screenshots en beoordeling (veldnamen niet geverifieerd; wat ontbreekt blijft leeg)
         val shots = ArrayList<String>()
@@ -325,8 +330,19 @@ object Api {
             pick("age_ratings").take(4).joinToString(", "),
             pick("developers").joinToString(", "), pick("publishers").joinToString(", "),
             pick("companies").joinToString(", "), ratingText, shots.take(10),
-            pathToUrl(base, s(o, "path_manual")) ?: ""
+            pathToUrl(base, s(o, "path_manual")) ?: "",
+            s(o, "platform_slug"), videoOf(base, o),
+            pathToUrl(base, s(o, "path_cover_large")) ?: ""
         )
+    }
+
+    /** Filmpje van ScreenScraper, als RomM het bij het scannen heeft opgehaald. */
+    private fun videoOf(base: String, o: JSONObject): String {
+        val m = o.optJSONObject("ss_metadata") ?: return ""
+        for (key in listOf("video_normalized_path", "video_path")) {
+            pathToUrl(base, m.optString(key, ""))?.let { return it }
+        }
+        return ""
     }
 
     private fun pathToUrl(base: String, v: String): String? {
