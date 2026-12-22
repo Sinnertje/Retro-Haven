@@ -426,6 +426,12 @@ class LibraryActivity : AppCompatActivity() {
             })
         }
 
+        // Continue playing is minstens een heel scherm hoog, zodat de plaat er niet meer boven staat.
+        recycler.addOnLayoutChangeListener { _, _, top, _, bottom, _, _, _, _ ->
+            val full = if (pictureHome) bottom - top else 0
+            if (headerBox.minimumHeight != full) headerBox.post { headerBox.minimumHeight = full }
+        }
+
         // ---- letterbalk aan de rechterkant: tik of sleep om snel naar een letter te springen ----
         letterBar = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -1179,6 +1185,7 @@ class LibraryActivity : AppCompatActivity() {
         search.background = roundBg(C.CARD, dp(14).toFloat())
         for (chip in listOf(sortChip, filterChip, viewChip)) chip.background = roundBg(C.CHIP, dp(16).toFloat())
         headerBox.gravity = if (on) Gravity.CENTER_VERTICAL else Gravity.TOP
+        headerBox.minimumHeight = if (on) recycler.height else 0
         homeSnap.attachToRecyclerView(if (on) recycler else null)
         placeHome()
         if (on) updateHomeColor() else {
@@ -1845,7 +1852,8 @@ class LibraryActivity : AppCompatActivity() {
             (view.parent as? ViewGroup)?.removeView(view)
             view.layoutParams = RecyclerView.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.MATCH_PARENT
+                // Continue playing houdt zijn eigen hoogte; met MATCH_PARENT rekt de grote kaart uit.
+                if (viewType == 10) ViewGroup.LayoutParams.MATCH_PARENT else ViewGroup.LayoutParams.WRAP_CONTENT
             )
             return object : RecyclerView.ViewHolder(view) {}
         }
