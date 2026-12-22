@@ -32,6 +32,19 @@ class Borders(context: Context, private val style: Int) : View(context) {
             invalidate()
         }
 
+    /** Het echte plaatje van een handheld, zodra het geladen is. */
+    var art: Handheld.Art? = null
+        set(value) { field = value; invalidate() }
+    private var pressed: Set<Int> = emptySet()
+
+    /** Laat de knoppen op het plaatje meebewegen. Tekent alleen als er aan het plaatje iets verandert. */
+    fun press(now: Set<Int>) {
+        val sprites = art?.frame?.sprites
+        val changed = sprites != null && sprites.any { it.down(pressed) != it.down(now) }
+        pressed = now
+        if (changed) invalidate()
+    }
+
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val src = Rect()
     private val dst = RectF()
@@ -42,8 +55,23 @@ class Borders(context: Context, private val style: Int) : View(context) {
         invalidate()
     }
 
+    private fun photo(canvas: Canvas, art: Handheld.Art) {
+        val w = width.toFloat()
+        val h = height.toFloat()
+        paint.color = Color.WHITE
+        dst.set(0f, 0f, w, h)
+        canvas.drawBitmap(art.background, null, dst, paint)
+        for (s in art.frame.sprites) {
+            if (s.down(pressed)) continue
+            val bmp = art.sprites[s.file] ?: continue
+            dst.set((s.x - s.hw) * w, (s.y - s.hh) * h, (s.x + s.hw) * w, (s.y + s.hh) * h)
+            canvas.drawBitmap(bmp, null, dst, paint)
+        }
+    }
+
     override fun onDraw(canvas: Canvas) {
         if (game.isEmpty) return
+        art?.let { photo(canvas, it); return }
         canvas.save()
         canvas.clipOutRect(game)
         canvas.drawColor(Color.BLACK)
@@ -52,9 +80,10 @@ class Borders(context: Context, private val style: Int) : View(context) {
             Settings.PICTURE -> picture?.let { sides(canvas, it) } ?: gradient(canvas)
             Settings.COVER -> cover?.let { whole(canvas, it) } ?: gradient(canvas)
             Settings.ARCADE -> cabinet(canvas)
-            Settings.HANDHELD_GB -> handheld(canvas, Color.rgb(188, 186, 178), Color.rgb(140, 138, 132), Color.rgb(48, 46, 52), Color.rgb(150, 44, 86))
+            // Zolang het plaatje er niet is (of niet op de server staat): een eigen getekende handheld.
+            Settings.HANDHELD_GB, Settings.HANDHELD_GBC -> handheld(canvas, Color.rgb(188, 186, 178), Color.rgb(140, 138, 132), Color.rgb(48, 46, 52), Color.rgb(150, 44, 86))
             Settings.HANDHELD_GBA -> handheld(canvas, Color.rgb(86, 74, 160), Color.rgb(58, 48, 116), Color.rgb(214, 212, 222), Color.rgb(214, 212, 222))
-            Settings.HANDHELD_GG -> handheld(canvas, Color.rgb(34, 34, 40), Color.rgb(72, 72, 84), Color.rgb(92, 92, 104), Color.rgb(92, 92, 104))
+            else -> handheld(canvas, Color.rgb(34, 34, 40), Color.rgb(72, 72, 84), Color.rgb(92, 92, 104), Color.rgb(92, 92, 104))
         }
         canvas.restore()
         // Een dun randje om het spelbeeld.

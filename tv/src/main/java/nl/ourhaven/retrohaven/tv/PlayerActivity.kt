@@ -83,6 +83,7 @@ class PlayerActivity : AppCompatActivity() {
     private lateinit var screens: View
     private lateinit var screenList: LinearLayout
     private lateinit var screenRow: MenuRow
+    private lateinit var colorRow: MenuRow
     private var gbRow: MenuRow? = null
     private var gbaRow: MenuRow? = null
     private var sharpOn = false
@@ -588,10 +589,17 @@ class PlayerActivity : AppCompatActivity() {
         )
     }
 
-    private fun newBorders(style: Int) = Borders(this, style).also {
-        it.color = artColor
-        it.picture = artPicture
-        it.cover = artCover
+    private fun newBorders(style: Int, maxPx: Int = 1920) = Borders(this, style).also { view ->
+        view.color = artColor
+        view.picture = artPicture
+        view.cover = artCover
+        Handheld.of(style)?.let { frame ->
+            Handheld.load(frame, Settings.frameColor(this, frame.id), base, token, maxPx) {
+                view.art = it
+                // Nu pas weten we waar de opening zit.
+                if (view === borders && !emuMenu) refit()
+            }
+        }
     }
 
     /** Zet het scherm weer gewoon en legt daarna de randen van de huidige keuze erover. */
@@ -632,7 +640,21 @@ class PlayerActivity : AppCompatActivity() {
         val w = minOf(boxW, boxH * aspect)
         val h = w / aspect
         if (w < 1f || h < 1f) return
-        if (screenStyle >= Settings.HANDHELD_GB) {
+        val opening = borders?.art?.frame?.screen
+        if (screenStyle >= Settings.FIRST_HANDHELD && opening != null) {
+            // Het beeld precies in de opening van het handheld-plaatje.
+            val high2 = minOf(opening.height() * high, opening.width() * wide / aspect)
+            val wide2 = high2 * aspect
+            val x = opening.centerX() * wide
+            val y = opening.centerY() * high
+            web.pivotX = cx
+            web.pivotY = cy
+            web.translationX = x - cx
+            web.translationY = y - cy
+            web.scaleX = high2 / h
+            web.scaleY = high2 / h
+            borders?.place(android.graphics.RectF(x - wide2 / 2, y - high2 / 2, x + wide2 / 2, y + high2 / 2))
+        } else if (screenStyle >= Settings.FIRST_HANDHELD) {
             // Het beeld iets kleiner en in het midden, zodat de handheld eromheen past.
             var high2 = high * 0.84f
             if (high2 * aspect > wide * 0.68f) high2 = wide * 0.68f / aspect
@@ -876,6 +898,8 @@ class PlayerActivity : AppCompatActivity() {
         val value = if (index in keys[p]) 1 else axes[p][index] ?: 0
         if ((sent[p][index] ?: 0) == value) return
         sent[p][index] = value
+        // De knoppen op het handheld-plaatje volgen speler 1.
+        if (p == 0) borders?.press(sent[0].filterValues { it != 0 }.keys.toSet())
         web.evaluateJavascript("try{EJS_emulator.gameManager.simulateInput($p,$index,$value);}catch(e){}", null)
     }
 
@@ -918,6 +942,15 @@ class PlayerActivity : AppCompatActivity() {
             row.value = if (fast) "On" else "Off"
         }.value = "Off"
         screenRow = add("screen", "Screen") { openScreens() }
+        colorRow = add("palette", "Handheld color") {
+            Handheld.of(screenStyle)?.let { frame ->
+                val next = (Settings.frameColor(this, frame.id) + 1) % frame.colors.size
+                Settings.setFrameColor(this, frame.id, next)
+                showColor()
+                makeBorders()
+                main.post { refit() }
+            }
+        }
         add("sharp", "Sharp pixels") { row ->
             val on = !Settings.sharp(this)
             Settings.setSharp(this, on)
@@ -1036,11 +1069,11 @@ class PlayerActivity : AppCompatActivity() {
                 )
             }, FrameLayout.LayoutParams(-1, -1))
             if (i != Settings.STRETCH) {
-                val sides = newBorders(i)
+                val sides = newBorders(i, 480)
                 frame.addView(sides, FrameLayout.LayoutParams(-1, -1))
                 val wide = dp(88).toFloat()
                 val high = dp(50).toFloat()
-                val small = if (i >= Settings.HANDHELD_GB) high * 0.76f else high
+                val small = if (i >= Settings.FIRST_HANDHELD) high * 0.76f else high
                 val game = small * 4f / 3f
                 sides.place(android.graphics.RectF((wide - game) / 2, (high - small) / 2, (wide + game) / 2, (high + small) / 2))
             }
@@ -1072,8 +1105,17 @@ class PlayerActivity : AppCompatActivity() {
         screenStyle = i
         Settings.setScreen(this, i)
         screenRow.value = screenName(i)
+        showColor()
         makeBorders()
         main.post { refit() }
+    }
+
+    /** De kleurkeuze staat er alleen als de gekozen handheld meer kleuren heeft. */
+    private fun showColor() {
+        val frame = Handheld.of(screenStyle)
+        val many = frame != null && frame.colors.size > 1
+        colorRow.visibility = if (many) View.VISIBLE else View.GONE
+        if (frame != null && many) colorRow.value = frame.colors[Settings.frameColor(this, frame.id).coerceIn(0, frame.colors.size - 1)]
     }
 
     private fun closeScreens() {
@@ -1110,6 +1152,7 @@ class PlayerActivity : AppCompatActivity() {
         pause(true)
         favoriteText()
         screenRow.value = screenName(screenStyle)
+        showColor()
         gbRow?.visibility = if (slug == "gb") View.VISIBLE else View.GONE
         gbaRow?.visibility = if (slug == "gba") View.VISIBLE else View.GONE
         screens.visibility = View.GONE

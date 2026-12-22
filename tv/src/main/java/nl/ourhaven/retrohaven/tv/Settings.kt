@@ -18,16 +18,24 @@ object Settings {
     const val PICTURE = 3
     const val COVER = 4
     const val ARCADE = 5
+    /** Vanaf hier: handhelds, in de volgorde van [Handheld.FRAMES]. */
+    const val FIRST_HANDHELD = 6
     const val HANDHELD_GB = 6
-    const val HANDHELD_GBA = 7
-    const val HANDHELD_GG = 8
+    const val HANDHELD_GBC = 7
+    const val HANDHELD_GBA = 8
     val SCREENS = arrayOf(
         "Original", "Stretch to fit", "Border: console color", "Border: console picture",
         "Border: game cover", "Border: arcade cabinet",
-        "Handheld: Game Boy", "Handheld: Game Boy Advance", "Handheld: Game Gear"
+        "Handheld: Game Boy", "Handheld: Game Boy Color", "Handheld: Game Boy Advance",
+        "Handheld: Game Gear", "Handheld: Neo Geo Pocket", "Handheld: Neo Geo Pocket Color",
+        "Handheld: Atari Lynx",
     )
     fun screen(c: Context): Int = p(c).getInt("screen", ORIGINAL).coerceIn(0, SCREENS.size - 1)
     fun setScreen(c: Context, i: Int) = p(c).edit().putInt("screen", i).apply()
+
+    /** Gekozen kleur, per handheld. */
+    fun frameColor(c: Context, id: String): Int = p(c).getInt("color_$id", 0)
+    fun setFrameColor(c: Context, id: String, i: Int) = p(c).edit().putInt("color_$id", i).apply()
 
     /** Kleuren voor oude Game Boy-games. */
     val GB_COLORS = arrayOf("Gray", "Green", "Color")
