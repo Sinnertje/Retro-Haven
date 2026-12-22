@@ -1176,6 +1176,8 @@ class LibraryActivity : AppCompatActivity() {
         tabBar.elevation = 0f
         tabBar.background = if (on) null else GradientDrawable().apply { setColor(C.BG); cornerRadius = dp(20).toFloat() }
         headerBox.setPadding(0, 0, 0, if (on) dp(96) else 0)
+        search.background = roundBg(C.CARD, dp(14).toFloat())
+        for (chip in listOf(sortChip, filterChip, viewChip)) chip.background = roundBg(C.CHIP, dp(16).toFloat())
         headerBox.gravity = if (on) Gravity.CENTER_VERTICAL else Gravity.TOP
         homeSnap.attachToRecyclerView(if (on) recycler else null)
         placeHome()
@@ -1442,10 +1444,32 @@ class LibraryActivity : AppCompatActivity() {
         setSearchText("")
         search.visibility = View.VISIBLE
         header(p.name, true)
+        paintList(p)
         highlightTab(Mode.SYSTEMS)
         refreshRecent()
         setGamesView()
         reloadGames()
+    }
+
+    /** In Console Pictures krijgt de gamelijst de kleur van de plaat van dat systeem, net als op de tv. */
+    private fun paintList(p: Platform) {
+        if (!C.PICTURES || p.slug.isBlank()) return
+        listColors(blend(accentFor(p.slug), Color.BLACK, 0.6f))
+        Img.bitmap("$base/assets/romm/resources/system-art/phone/${p.slug}.jpg", base, token) { bmp ->
+            if (bmp != null && !isFinishing && mode == Mode.GAMES && current?.id == p.id) {
+                listColors(blend(bmp.getPixel(2, bmp.height / 2), Color.BLACK, 0.7f))
+            }
+        }
+    }
+
+    private fun listColors(color: Int) {
+        rootBox.setBackgroundColor(color)
+        findViewById<View>(android.R.id.content).setBackgroundColor(color)
+        window.navigationBarColor = color
+        tabBar.background = GradientDrawable().apply { setColor(blend(color, Color.BLACK, 0.75f)); cornerRadius = dp(20).toFloat() }
+        val soft = Color.argb(70, 0, 0, 0)
+        search.background = roundBg(soft, dp(14).toFloat())
+        for (chip in listOf(sortChip, filterChip, viewChip)) chip.background = roundBg(soft, dp(16).toFloat())
     }
 
     private fun canQuery(): Boolean =
