@@ -582,9 +582,11 @@ class PlayerActivity : AppCompatActivity() {
         }
         val gb = Settings.gbColors(this)
         val colorization = if (gb == 0) "disabled" else if (gb == 1) "internal" else "auto"
+        // Bij "Color" zoekt de emulator zelf kleuren bij de game; kent hij die niet, dan niet terugvallen op groen.
+        val palette = if (gb == 1) "GB - DMG" else "GBC - Blue"
         val gba = if (Settings.gbaFix(this)) "GBA" else "OFF"
         web.evaluateJavascript(
-            "try{var g=EJS_emulator.gameManager;g.setVariable('gambatte_gb_internal_palette','GB - DMG');" +
+            "try{var g=EJS_emulator.gameManager;g.setVariable('gambatte_gb_internal_palette','$palette');" +
                 "g.setVariable('gambatte_gb_colorization','$colorization');g.setVariable('mgba_color_correction','$gba');}catch(e){}", null
         )
     }
@@ -1095,7 +1097,7 @@ class PlayerActivity : AppCompatActivity() {
         }
         thumbs.first().nextFocusUpId = thumbs.first().id
         thumbs.last().nextFocusDownId = thumbs.last().id
-        panel.visibility = View.VISIBLE
+        screens.visibility = View.VISIBLE
         thumbs[screenStyle].requestFocus()
     }
 
