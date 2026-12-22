@@ -306,7 +306,7 @@ class DetailActivity : AppCompatActivity() {
         rootView.background = android.graphics.drawable.GradientDrawable(
             android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(shade(0.75f), shade(0.25f))
         )
-        findViewById<View>(android.R.id.content).setBackgroundColor(shade(0.75f))
+        paintEdge(shade(0.75f))
         window.navigationBarColor = shade(0.25f)
     }
 

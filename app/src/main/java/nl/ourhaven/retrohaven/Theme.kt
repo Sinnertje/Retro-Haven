@@ -244,6 +244,16 @@ fun blend(a: Int, b: Int, t: Float): Int {
     return Color.rgb(r, g, bl)
 }
 
+/**
+ * Kleurt de strook naast de camera. Die hoort bij het venster zelf en niet bij de inhoud,
+ * dus alleen de inhoud kleuren is niet genoeg.
+ */
+fun Activity.paintEdge(color: Int) {
+    window.setBackgroundDrawable(ColorDrawable(color))
+    window.statusBarColor = color
+    findViewById<View>(android.R.id.content)?.setBackgroundColor(color)
+}
+
 /** Vaste kleur per systeem, zodat een systeem altijd dezelfde kleur houdt. */
 fun accentFor(slug: String): Int = C.ACCENTS[(slug.hashCode() and 0x7fffffff) % C.ACCENTS.size]
 

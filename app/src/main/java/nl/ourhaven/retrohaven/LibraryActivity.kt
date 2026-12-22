@@ -1183,17 +1183,21 @@ class LibraryActivity : AppCompatActivity() {
         placeHome()
         if (on) updateHomeColor() else {
             rootBox.setBackgroundColor(C.BG)
-            findViewById<View>(android.R.id.content).setBackgroundColor(C.BG)
+            paintEdge(C.BG)
             window.navigationBarColor = C.BAR
         }
     }
 
+    /**
+     * Legt de titelbalk over de plaat heen. De negatieve marge staat bewust op de balk zelf: op de lijst
+     * eronder schuift LinearLayout hem wel omhoog maar maakt hem niet hoger, en dan blijft onderaan een strook over.
+     */
     private fun placeHome() {
-        val lp = listFrame.layoutParams as LinearLayout.LayoutParams
-        val top = if (pictureHome) -topBar.height else 0
-        if (lp.topMargin != top) {
-            lp.topMargin = top
-            listFrame.layoutParams = lp
+        val lp = topBar.layoutParams as LinearLayout.LayoutParams
+        val bottom = if (pictureHome) -topBar.height else 0
+        if (lp.bottomMargin != bottom) {
+            lp.bottomMargin = bottom
+            topBar.layoutParams = lp
         }
     }
 
@@ -1208,7 +1212,7 @@ class LibraryActivity : AppCompatActivity() {
         fun mix(from: Int, to: Int?) = if (to == null) from else blend(to, from, t)
         rootBox.setBackgroundColor(mix(a.color, b?.color))
         // De strook bij de camera zit boven de inhoud en kleurt apart mee.
-        findViewById<View>(android.R.id.content).setBackgroundColor(mix(a.topColor, b?.topColor))
+        paintEdge(mix(a.topColor, b?.topColor))
         window.navigationBarColor = mix(a.bottomColor, b?.bottomColor)
     }
 
@@ -1464,7 +1468,7 @@ class LibraryActivity : AppCompatActivity() {
 
     private fun listColors(color: Int) {
         rootBox.setBackgroundColor(color)
-        findViewById<View>(android.R.id.content).setBackgroundColor(color)
+        paintEdge(color)
         window.navigationBarColor = color
         tabBar.background = GradientDrawable().apply { setColor(blend(color, Color.BLACK, 0.75f)); cornerRadius = dp(20).toFloat() }
         val soft = Color.argb(70, 0, 0, 0)
