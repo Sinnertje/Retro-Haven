@@ -1,18 +1,27 @@
 package nl.ourhaven.retrohaven.tv
 
+import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.text.TextUtils
+import android.view.Gravity
+import android.view.KeyEvent
+import android.view.View
 import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
 import android.widget.EditText
+import android.widget.ImageView
 import android.widget.LinearLayout
+import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import nl.ourhaven.retrohaven.Api
 import nl.ourhaven.retrohaven.Game
+import nl.ourhaven.retrohaven.Img
 import nl.ourhaven.retrohaven.Local
 import nl.ourhaven.retrohaven.Store
 import nl.ourhaven.retrohaven.dp
@@ -34,6 +43,11 @@ class GridActivity : AppCompatActivity() {
     private lateinit var heading: android.widget.TextView
     private lateinit var grid: RecyclerView
     private lateinit var empty: android.widget.TextView
+    private lateinit var sub: android.widget.TextView
+    private lateinit var big: ImageView
+    private lateinit var bigName: android.widget.TextView
+    private lateinit var bigConsole: android.widget.TextView
+    private val SOFT = Color.argb(200, 255, 255, 255)
     private val adapter = Games()
     /** Consolenamen per systeem, alleen nodig in zoekresultaten en favorieten. */
     private var consoles: Map<Int, String> = emptyMap()
@@ -42,37 +56,123 @@ class GridActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         val page = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(32), dp(24), dp(32), 0)
+            setPadding(dp(32), dp(22), dp(32), 0)
+            clipChildren = false
         }
-        heading = label("", 22f, Tv.TEXT, true)
-        page.addView(heading)
-        page.addView(label("A = open    B = back    Y = favorite", 12f, Tv.MUTED).margins(t = 2, b = 8))
-        empty = label("", 14f, Tv.MUTED)
+        // Bovenin de naam, rechts de zoekknop.
+        val top = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            clipChildren = false
+        }
+        val titles = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        heading = label("", 24f, Tv.TEXT, true)
+        heading.maxLines = 1
+        titles.addView(heading)
+        sub = label("", 12f, SOFT)
+        titles.addView(sub)
+        top.addView(titles, LinearLayout.LayoutParams(0, -2, 1f))
+        top.addView(button("Search") { askSearch() })
+        page.addView(top, LinearLayout.LayoutParams(-1, -2))
+        empty = label("", 14f, SOFT)
         page.addView(empty)
+
+        // Links de gekozen game groot, rechts het rooster.
+        val body = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            clipChildren = false
+        }
+        val side = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, dp(12), dp(14), dp(14))
+        }
+        big = ImageView(this).apply {
+            scaleType = ImageView.ScaleType.CENTER_CROP
+            background = box(Color.argb(60, 0, 0, 0), 12)
+            clipToOutline = true
+            elevation = dp(8).toFloat()
+        }
+        side.addView(big, LinearLayout.LayoutParams(dp(200), dp(268)))
+        bigName = label("", 18f, Tv.TEXT, true)
+        bigName.maxLines = 2
+        bigName.ellipsize = TextUtils.TruncateAt.END
+        side.addView(bigName, LinearLayout.LayoutParams(dp(200), -2).apply { topMargin = dp(10) })
+        bigConsole = label("", 12f, SOFT)
+        side.addView(bigConsole)
+        side.addView(View(this), LinearLayout.LayoutParams(1, 0, 1f))
+        side.addView(label("A = open    B = back\nY = favorite    X = search", 12f, SOFT))
+        body.addView(side, LinearLayout.LayoutParams(dp(226), -1))
         grid = RecyclerView(this).apply {
-            layoutManager = GridLayoutManager(this@GridActivity, 7)
+            layoutManager = GridLayoutManager(this@GridActivity, 5)
             adapter = this@GridActivity.adapter
             clipToPadding = false
             clipChildren = false
-            setPadding(dp(8), dp(8), dp(8), dp(24))
+            setPadding(dp(14), dp(12), 0, dp(24))
         }
-        page.addView(grid, LinearLayout.LayoutParams(-1, 0, 1f))
-        val back = Backdrop(this)
-        back.addView(page, android.widget.FrameLayout.LayoutParams(-1, -1))
-        setContentView(back)
+        body.addView(grid, LinearLayout.LayoutParams(0, -1, 1f))
+        page.addView(body, LinearLayout.LayoutParams(-1, 0, 1f))
+        page.background = tint(Color.parseColor("#2A2745"))
+        setContentView(page)
         window.decorView.viewTreeObserver.addOnGlobalFocusChangeListener { _, v ->
-            (v as? Tile)?.game?.let { back.show(it) }
+            (v as? Tile)?.game?.let { preview(it) }
         }
+        // Na zoeken binnen een lijst brengt Terug je eerst naar de hele lijst.
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                if (search.isNotEmpty() && !intent.getBooleanExtra("search", false)) start() else finish()
+            }
+        })
+        colorFor(intent.getStringExtra("slug").orEmpty(), page)
 
+        if (intent.getIntExtra("pid", -1) < 0) loadConsoles()
+        if (intent.getBooleanExtra("search", false)) askSearch() else start()
+    }
+
+    /** De lijst zoals die geopend is, zonder zoekwoord. */
+    private fun start() {
+        search = ""
         val pid = intent.getIntExtra("pid", -1)
         val name = intent.getStringExtra("name").orEmpty()
-        if (pid < 0) loadConsoles()
         when {
-            intent.getBooleanExtra("search", false) -> askSearch()
             intent.getBooleanExtra("favorites", false) -> showLocal("Favorites") { Hidden.games(this, Local.favorites(this)) }
             pid >= 0 -> show(name, pid, "")
             else -> show("All games", null, "")
         }
+    }
+
+    private fun tint(color: Int) = GradientDrawable(
+        GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(shade(color, 0.85f), shade(color, 0.3f))
+    )
+
+    private fun shade(c: Int, f: Float) = Color.rgb((Color.red(c) * f).toInt(), (Color.green(c) * f).toInt(), (Color.blue(c) * f).toInt())
+
+    /** Dezelfde kleur als de plaat van dit systeem. */
+    private fun colorFor(slug: String, page: View) {
+        if (slug.isBlank()) return
+        val base = Store.base(this)
+        Img.bitmap("$base/assets/romm/resources/system-art/$slug.jpg", base, Store.token(this)) { bmp ->
+            if (bmp != null && !isFinishing) page.background = tint(bmp.getPixel(2, bmp.height / 2))
+        }
+    }
+
+    private fun preview(g: Game) {
+        bigName.text = g.name
+        bigConsole.text = consoles[g.platformId].orEmpty()
+        Img.load(big, g.coverUrl, Store.base(this), Store.token(this))
+    }
+
+    private fun clearPreview() {
+        big.setImageDrawable(null)
+        bigName.text = ""
+        bigConsole.text = ""
+    }
+
+    override fun dispatchKeyEvent(e: KeyEvent): Boolean {
+        if (e.keyCode == KeyEvent.KEYCODE_BUTTON_X) {
+            if (e.action == KeyEvent.ACTION_UP) askSearch()
+            return true
+        }
+        return super.dispatchKeyEvent(e)
     }
 
     private fun loadConsoles() {
@@ -94,7 +194,7 @@ class GridActivity : AppCompatActivity() {
             imeOptions = EditorInfo.IME_ACTION_SEARCH
         }
         val dialog = AlertDialog.Builder(this)
-            .setTitle("Search all systems")
+            .setTitle(if (searchPid() == null) "Search all systems" else "Search ${intent.getStringExtra("name").orEmpty()}")
             .setView(field)
             .setPositiveButton("Search") { _, _ -> run(field.text.toString().trim()) }
             .setNegativeButton("Cancel") { _, _ -> if (heading.text.isEmpty()) finish() }
@@ -110,10 +210,15 @@ class GridActivity : AppCompatActivity() {
     }
 
     private fun run(q: String) {
-        if (q.isNotEmpty()) show("Search: $q", null, q) else if (heading.text.isEmpty()) finish()
+        if (q.isNotEmpty()) show("Search: $q", searchPid(), q) else if (heading.text.isEmpty()) finish()
     }
 
+    /** Zoeken blijft binnen het systeem dat open staat; anders in alles. */
+    private fun searchPid(): Int? = intent.getIntExtra("pid", -1).takeIf { it >= 0 }
+
     private fun show(name: String, pid: Int?, query: String) {
+        clearPreview()
+        sub.text = ""
         generation++
         local = null
         platformId = pid
@@ -131,12 +236,15 @@ class GridActivity : AppCompatActivity() {
     private fun showLocal(name: String, list: () -> List<Game>) {
         generation++
         local = list
+        clearPreview()
         heading.text = name
         games.clear()
         games.addAll(list())
         total = games.size
         empty.text = if (games.isEmpty()) "No favorites yet. Press Y on a game." else ""
+        sub.text = "$total games"
         adapter.notifyDataSetChanged()
+        focusFirst()
     }
 
     /** Haalt het volgende stuk games op. */
@@ -159,15 +267,22 @@ class GridActivity : AppCompatActivity() {
                     return@post
                 }
                 total = page.total
+                sub.text = "$total games"
+                if (total == 0) empty.text = "No games found."
                 fetched += page.items.size
                 val shown = Hidden.games(this, page.items)
                 val start = games.size
                 games.addAll(shown)
                 adapter.notifyItemRangeInserted(start, shown.size)
+                if (start == 0) focusFirst()
                 // Alles op deze bladzijde verborgen: meteen de volgende halen.
                 if (shown.isEmpty() && page.items.isNotEmpty()) more()
             }
         }
+    }
+
+    private fun focusFirst() {
+        grid.post { grid.findViewHolderForAdapterPosition(0)?.itemView?.requestFocus() }
     }
 
     private inner class Holder(val tile: Tile) : RecyclerView.ViewHolder(tile)
@@ -176,14 +291,14 @@ class GridActivity : AppCompatActivity() {
         override fun getItemCount() = games.size
 
         override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): Holder {
-            val tile = Tile(parent.context, dp(108), dp(144))
-            tile.layoutParams = RecyclerView.LayoutParams(dp(108), -2).apply { bottomMargin = dp(14) }
+            val tile = Tile(parent.context, dp(104), dp(139), names = false)
+            tile.layoutParams = RecyclerView.LayoutParams(dp(104), -2).apply { bottomMargin = dp(16) }
             return Holder(tile)
         }
 
         override fun onBindViewHolder(holder: Holder, position: Int) {
             val g = games[position]
-            holder.tile.bind(g, consoles[g.platformId].orEmpty())
+            holder.tile.bind(g)
             holder.tile.setOnClickListener { openGame(g) }
             holder.tile.favoriteOnY({ g }) { local?.let { showLocal(heading.text.toString(), it) } }
             if (position > games.size - 15) grid.post { more() }

@@ -138,7 +138,7 @@ fun View.favoriteOnY(game: () -> Game?, after: () -> Unit = {}) {
 }
 
 /** Een hoesje met de naam eronder. */
-class Tile(c: Context, width: Int, height: Int) : LinearLayout(c) {
+class Tile(c: Context, width: Int, height: Int, names: Boolean = true) : LinearLayout(c) {
     private val image = ImageView(c)
     private val title = c.label("", 12f, Tv.MUTED)
     private val console = c.label("", 10f, Tv.ACCENT)
@@ -161,6 +161,7 @@ class Tile(c: Context, width: Int, height: Int) : LinearLayout(c) {
         title.setPadding(c.dp(5), 0, c.dp(5), c.dp(3))
         title.ellipsize = android.text.TextUtils.TruncateAt.END
         addView(title, LayoutParams(width, -2).apply { topMargin = c.dp(4) })
+        if (!names) title.visibility = View.GONE
         console.maxLines = 1
         console.ellipsize = android.text.TextUtils.TruncateAt.END
         console.setPadding(c.dp(5), 0, c.dp(5), c.dp(3))

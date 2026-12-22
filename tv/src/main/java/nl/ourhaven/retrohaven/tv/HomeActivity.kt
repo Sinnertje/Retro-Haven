@@ -252,6 +252,7 @@ class HomeActivity : AppCompatActivity() {
     private fun grid(platformId: Int = -1, search: Boolean = false, name: String = "") {
         startActivity(
             Intent(this, GridActivity::class.java).putExtra("pid", platformId).putExtra("search", search).putExtra("name", name)
+                .putExtra("slug", allPlatforms.firstOrNull { it.id == platformId }?.slug.orEmpty())
         )
     }
 
