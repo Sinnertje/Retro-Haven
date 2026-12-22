@@ -410,7 +410,12 @@ class ControllerView(context: Context, private val onInput: (Int, Int) -> Unit) 
                 it.spring?.cancel()
                 var vx = (e.getX(pi) - it.fx) / it.r
                 var vy = (e.getY(pi) - it.fy) / it.r
-                val len = hypot(vx, vy)
+                var len = hypot(vx, vy)
+                // Zwevende stick: schuift de duim buiten de cirkel, dan schuift de cirkel mee. Zo werkt omkeren meteen.
+                if (it.el is DpadEl && move == 2 && len > 1f) {
+                    it.fx = e.getX(pi) - vx / len * it.r
+                    it.fy = e.getY(pi) - vy / len * it.r
+                }
                 if (len > 1f) { vx /= len; vy /= len }
                 it.knobX = vx
                 it.knobY = vy
