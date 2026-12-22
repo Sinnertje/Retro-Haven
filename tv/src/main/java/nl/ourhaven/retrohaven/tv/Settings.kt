@@ -18,6 +18,19 @@ object Settings {
                 p(a).edit().putBoolean("auto_save", on).apply()
             }
             .setPositiveButton("Close", null)
+            .setNeutralButton("Credits") { _, _ -> credits(a) }
+            .show()
+    }
+
+    private fun credits(a: Activity) {
+        AlertDialog.Builder(a)
+            .setTitle("Credits")
+            .setMessage(
+                "System artwork: Art Book Next for ES-DE by anthonycaccese.\n" +
+                    "Outline System Artwork by Joppa Fallston, inspired by denizonm.\n" +
+                    "License: CC BY-NC-SA 2.0 (non-commercial). Images resized."
+            )
+            .setPositiveButton("Close", null)
             .show()
     }
 }

@@ -133,23 +133,9 @@ class HomeActivity : AppCompatActivity() {
 
         if (platforms.isNotEmpty()) {
             col.addView(label("Systems", 16f, Tv.TEXT, true).margins(t = 16, b = 4))
-            for (group in platforms.chunked(COLUMNS)) {
-                val line = LinearLayout(this).apply {
-                    orientation = LinearLayout.HORIZONTAL
-                    clipChildren = false
-                    clipToPadding = false
-                }
-                for (p in group) {
-                    val tile = systemTile(p)
-                    line.addView(tile)
-                    if (first == null) first = tile
-                }
-                // Lege plekken, zodat de laatste rij even brede tegels houdt.
-                repeat(COLUMNS - group.size) {
-                    line.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f).apply { setMargins(dp(6), 0, dp(6), 0) })
-                }
-                col.addView(line)
-            }
+            val carousel = Carousel(this, platforms, system, { system = it }) { grid(it.id, name = it.name) }
+            col.addView(carousel, LinearLayout.LayoutParams(-1, -2))
+            if (first == null) first = carousel
         }
 
         val back = Backdrop(this)
@@ -230,58 +216,6 @@ class HomeActivity : AppCompatActivity() {
             Intent(this, GridActivity::class.java).putExtra("pid", platformId).putExtra("search", search).putExtra("name", name)
         )
     }
-
-    /** Zelfde tegel als op de telefoon: kleur per systeem, gloed, logo, aantal games en naam. */
-    private fun systemTile(p: Platform): View {
-        val accent = Tv.accentFor(p.slug.ifBlank { p.name })
-        val tile = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(10), dp(8), dp(10), dp(10))
-            val gradient = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(mix(accent, Tv.CARD, 0.42f), Tv.CARD))
-            gradient.cornerRadius = dp(18).toFloat()
-            background = LayerDrawable(arrayOf<Drawable>(gradient, Dots(resources.displayMetrics.density)))
-            tvFocus(1.07f, 18)
-            setOnClickListener { grid(p.id, name = p.name) }
-        }
-        val glow = View(this).apply {
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.OVAL
-                gradientType = GradientDrawable.RADIAL_GRADIENT
-                gradientRadius = dp(46).toFloat()
-                colors = intArrayOf(
-                    Color.argb(150, Color.red(accent), Color.green(accent), Color.blue(accent)),
-                    Color.argb(0, Color.red(accent), Color.green(accent), Color.blue(accent))
-                )
-            }
-        }
-        val logo = ImageView(this).apply { scaleType = ImageView.ScaleType.FIT_CENTER }
-        // RomM bewaart het logo van een systeem als <slug>.ico.
-        val base = Store.base(this)
-        Img.load(logo, if (p.slug.isNotBlank()) "$base/assets/platforms/${p.slug}.ico" else null, base, Store.token(this))
-        val badge = label("${p.count}", 10f, Tv.TEXT, true).apply {
-            background = box(Color.argb(120, 0, 0, 0), 10)
-            setPadding(dp(7), dp(1), dp(7), dp(1))
-        }
-        val top = FrameLayout(this)
-        top.addView(glow, FrameLayout.LayoutParams(dp(92), dp(92), Gravity.CENTER))
-        top.addView(logo, FrameLayout.LayoutParams(dp(60), dp(60), Gravity.CENTER))
-        top.addView(badge, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.END))
-        tile.addView(top, LinearLayout.LayoutParams(-1, dp(80)))
-        tile.addView(label(p.name, 13f, Tv.TEXT, true).apply {
-            minLines = 2
-            maxLines = 2
-            gravity = Gravity.CENTER
-            ellipsize = android.text.TextUtils.TruncateAt.END
-        }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(4) })
-        tile.layoutParams = LinearLayout.LayoutParams(0, -2, 1f).apply { setMargins(dp(6), dp(6), dp(6), dp(6)) }
-        return tile
-    }
-
-    private fun mix(a: Int, b: Int, t: Float): Int = Color.rgb(
-        (Color.red(a) * t + Color.red(b) * (1 - t)).toInt(),
-        (Color.green(a) * t + Color.green(b) * (1 - t)).toInt(),
-        (Color.blue(a) * t + Color.blue(b) * (1 - t)).toInt()
-    )
 
     /** Grote balk bovenaan met het laatst gespeelde spel en een screenshot als achtergrond. */
     private fun hero(col: LinearLayout, g: Game): View {
@@ -374,6 +308,7 @@ class HomeActivity : AppCompatActivity() {
     private companion object {
         const val RAIL_CLOSED = 64
         const val RAIL_OPEN = 180
-        const val COLUMNS = 5
+        /** Gekozen systeem in de draaimolen, zodat je er terugkomt na opnieuw opbouwen. */
+        var system = 0
     }
 }
