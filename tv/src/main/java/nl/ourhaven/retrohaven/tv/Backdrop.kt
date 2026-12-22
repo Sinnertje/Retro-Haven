@@ -59,6 +59,10 @@ class Backdrop(c: Context, private val sharp: Boolean = false) : FrameLayout(c) 
         addView(shade, LayoutParams(-1, -1))
     }
 
+    fun picture(on: Boolean) {
+        image.visibility = if (on) View.VISIBLE else View.INVISIBLE
+    }
+
     fun show(g: Game) {
         if (g.id == current) return
         current = g.id

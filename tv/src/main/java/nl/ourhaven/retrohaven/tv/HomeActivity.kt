@@ -40,6 +40,8 @@ class HomeActivity : AppCompatActivity() {
     /** De smalle balk links; klapt uit zodra je erin staat. */
     private var rail: LinearLayout? = null
     private var lastContent: View? = null
+    private var screen: ScrollView? = null
+    private var systems: Carousel? = null
     private var coversChecked = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -53,11 +55,21 @@ class HomeActivity : AppCompatActivity() {
             val g = (v as? Tile)?.game ?: v?.tag as? Game
             if (g != null) backdrop?.show(g)
             val inRail = v != null && v.parent === rail
+            if (v != null && !inRail) place(v)
             if (!inRail) lastContent = v
             openRail(inRail)
         }
         build()
         load()
+    }
+
+    /** Boven: alleen de draaimolen op een rustige achtergrond. Eronder: verder spelen. */
+    private fun place(v: View) {
+        val c = systems
+        val top = c != null && v === c
+        backdrop?.picture(!top)
+        val scroll = screen ?: return
+        if (c != null) scroll.post { scroll.smoothScrollTo(0, if (top) 0 else c.bottom) }
     }
 
     override fun onResume() {
@@ -128,15 +140,28 @@ class HomeActivity : AppCompatActivity() {
 
         var first: View? = null
         val recent = Local.recent(this)
-        recent.firstOrNull()?.let { g -> first = hero(col, g) }
-        row(col, "Continue playing", recent.drop(1))?.let { if (first == null) first = it }
-
+        // Eerst de systemen, schermvullend; verder spelen staat een scherm lager.
+        var carousel: Carousel? = null
         if (platforms.isNotEmpty()) {
-            col.addView(label("Systems", 16f, Tv.TEXT, true).margins(t = 16, b = 4))
-            val carousel = Carousel(this, platforms, system, { system = it }) { grid(it.id, name = it.name) }
-            col.addView(carousel, LinearLayout.LayoutParams(-1, -2))
-            if (first == null) first = carousel
+            val hint = if (recent.isEmpty()) "" else "\u25BC  Continue playing"
+            val c = Carousel(this, platforms, system, hint, { system = it }) { grid(it.id, name = it.name) }
+            col.addView(c, LinearLayout.LayoutParams(-1, resources.displayMetrics.heightPixels).apply {
+                setMargins(-dp(20), -dp(8), -dp(32), 0)
+            })
+            carousel = c
+            first = c
         }
+        // Minstens een scherm hoog, zodat er niets van de draaimolen blijft staan als je hier bent.
+        val below = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            clipChildren = false
+            clipToPadding = false
+            if (recent.isNotEmpty()) minimumHeight = resources.displayMetrics.heightPixels
+        }
+        recent.firstOrNull()?.let { g -> hero(below, g).also { if (first == null) first = it } }
+        row(below, "Continue playing", recent.drop(1))?.let { if (first == null) first = it }
+        col.addView(below, LinearLayout.LayoutParams(-1, -2))
+        systems = carousel
 
         val back = Backdrop(this)
         backdrop = back
@@ -150,6 +175,7 @@ class HomeActivity : AppCompatActivity() {
             scroll.smoothScrollTo(0, 0)
             home?.requestFocus()
         }, FrameLayout.LayoutParams(dp(RAIL_CLOSED), -1))
+        screen = scroll
         setContentView(back)
         recent.firstOrNull()?.let { back.show(it) }
         first?.requestFocus()
