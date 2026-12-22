@@ -6,7 +6,6 @@ import android.webkit.CookieManager
 import android.webkit.WebStorage
 import android.webkit.WebView
 import android.widget.Toast
-import androidx.appcompat.app.AlertDialog
 import java.io.File
 import java.io.FileOutputStream
 import java.io.FilterInputStream
@@ -90,41 +89,43 @@ object Downloads {
     fun show(a: Activity) {
         val files = dir(a).listFiles { f -> f.name.endsWith(".rom") } ?: emptyArray()
         val mb = files.sumOf { it.length() } / 1048576
-        AlertDialog.Builder(a)
-            .setTitle("Downloaded games")
-            .setMessage(
-                "${files.size} games, $mb MB of ${MAX / 1048576} MB.\n\n" +
-                    "When it's full, the game you haven't played for the longest time is removed. Save states stay on the server.\n\n" +
-                    "Game not starting anymore? Use Reset player."
-            )
-            .setPositiveButton("Close", null)
-            .setNegativeButton("Delete games") { _, _ ->
-                dir(a).deleteRecursively()
-                Toast.makeText(a, "Downloads deleted", Toast.LENGTH_SHORT).show()
-            }
-            .setNeutralButton("Reset player") { _, _ -> confirmReset(a) }
-            .show()
+        val menu = SideMenu(a, "Downloaded games", "${files.size} games, $mb MB of ${MAX / 1048576} MB")
+        menu.info(
+            "When it's full, the game you haven't played for the longest time is removed. Save states stay on the server.\n\n" +
+                "Game not starting anymore? Use Reset player."
+        )
+        menu.row("quit", "Close") { menu.dismiss() }
+        menu.row("trash", "Delete games") {
+            dir(a).deleteRecursively()
+            Toast.makeText(a, "Downloads deleted", Toast.LENGTH_SHORT).show()
+            menu.dismiss()
+        }
+        menu.row("restart", "Reset player") {
+            menu.dismiss()
+            confirmReset(a)
+        }
+        menu.show()
     }
 
     /** Wist alles wat de speler zelf bewaart. Koppeling, favorieten en speeltijd staan in de app en blijven. */
     private fun confirmReset(a: Activity) {
-        AlertDialog.Builder(a)
-            .setTitle("Reset player?")
-            .setMessage(
-                "Removes downloaded games, emulator settings and saves that are only on this TV. " +
-                    "Pairing, favorites and play time stay. Saves on the server stay."
-            )
-            .setPositiveButton("Cancel", null)
-            .setNegativeButton("Reset") { _, _ ->
-                WebStorage.getInstance().deleteAllData()
-                CookieManager.getInstance().removeAllCookies(null)
-                WebView(a).apply {
-                    clearCache(true)
-                    destroy()
-                }
-                dir(a).deleteRecursively()
-                Toast.makeText(a, "Player is reset", Toast.LENGTH_SHORT).show()
+        val menu = SideMenu(a, "Reset player?")
+        menu.info(
+            "Removes downloaded games, emulator settings and saves that are only on this TV. " +
+                "Pairing, favorites and play time stay. Saves on the server stay."
+        )
+        menu.row("quit", "Cancel") { menu.dismiss() }
+        menu.row("trash", "Reset") {
+            WebStorage.getInstance().deleteAllData()
+            CookieManager.getInstance().removeAllCookies(null)
+            WebView(a).apply {
+                clearCache(true)
+                destroy()
             }
-            .show()
+            dir(a).deleteRecursively()
+            Toast.makeText(a, "Player is reset", Toast.LENGTH_SHORT).show()
+            menu.dismiss()
+        }
+        menu.show()
     }
 }

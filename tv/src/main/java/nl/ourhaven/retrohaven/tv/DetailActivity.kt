@@ -12,7 +12,6 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.Toast
-import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import nl.ourhaven.retrohaven.Api
 import nl.ourhaven.retrohaven.Game
@@ -290,27 +289,30 @@ class DetailActivity : AppCompatActivity() {
         for (core in o.cores) items.add("All ${o.slug} games: $core" to { Play.setSystemCore(this, o.slug, core) })
         items.add("All ${o.slug} games: no fixed emulator" to { Play.setSystemCore(this, o.slug, null) })
         val checked = if (own != null) 1 + o.cores.indexOf(own) else 0
-        AlertDialog.Builder(this)
-            .setTitle(if (def == null) "Emulator" else "Emulator (system: $def)")
-            .setSingleChoiceItems(items.map { it.first }.toTypedArray(), checked) { d, i ->
-                items[i].second()
-                d.dismiss()
+        val menu = SideMenu(this, "Emulator", if (def == null) "" else "System: $def")
+        for ((i, item) in items.withIndex()) {
+            menu.row(if (i == checked) "check" else "play", item.first) {
+                item.second()
+                menu.dismiss()
                 showOptions(0)
             }
-            .show()
+        }
+        menu.show(checked)
     }
 
     private fun pickBios(o: PlayOptions) {
         val own = Play.bios(this, game.id)
         val names = listOf("Auto") + o.bios.map { it.name }
-        AlertDialog.Builder(this)
-            .setTitle("BIOS")
-            .setSingleChoiceItems(names.toTypedArray(), o.bios.indexOfFirst { it.id == own } + 1) { d, i ->
+        val menu = SideMenu(this, "BIOS")
+        val checked = o.bios.indexOfFirst { it.id == own } + 1
+        for ((i, name) in names.withIndex()) {
+            menu.row(if (i == checked) "check" else "save", name) {
                 Play.setBios(this, game.id, if (i == 0) 0 else o.bios[i - 1].id)
-                d.dismiss()
+                menu.dismiss()
                 showOptions(if (o.cores.size > 1) 1 else 0)
             }
-            .show()
+        }
+        menu.show(checked)
     }
 
     private fun play(state: SaveItem?, fresh: Boolean = false) {
@@ -334,10 +336,14 @@ class DetailActivity : AppCompatActivity() {
                     Toast.makeText(this, if (list == null) "Can't reach the server" else "No saved states yet", Toast.LENGTH_SHORT).show()
                     return@post
                 }
-                AlertDialog.Builder(this)
-                    .setTitle("Load state")
-                    .setItems(list.map { "${it.date}   ${it.name}" }.toTypedArray()) { _, i -> play(list[i]) }
-                    .show()
+                val menu = SideMenu(this, "Load state", game.name)
+                for (item in list) {
+                    menu.row("load", "${item.date}   ${item.name}") {
+                        menu.dismiss()
+                        play(item)
+                    }
+                }
+                menu.show()
             }
         }
     }

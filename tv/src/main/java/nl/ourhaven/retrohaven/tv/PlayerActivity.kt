@@ -53,7 +53,7 @@ class PlayerActivity : AppCompatActivity() {
     private lateinit var controls: Controls
     private var slug = ""
     private var lastPad: InputDevice? = null
-    private lateinit var favorite: TextView
+    private lateinit var favorite: MenuRow
     private lateinit var diag: Diag
     private var lastReply = 0L
     private lateinit var resume: View
@@ -75,6 +75,14 @@ class PlayerActivity : AppCompatActivity() {
     private var lastState = ""
     private var screenStyle = Settings.ORIGINAL
     private var borders: Borders? = null
+    private lateinit var root: FrameLayout
+    private var artColor = Color.rgb(84, 91, 170)
+    private var artCover: Bitmap? = null
+    private var artPicture: Bitmap? = null
+    /** Het rijtje met schermkeuzes naast het pauzemenu. */
+    private lateinit var screens: View
+    private lateinit var screenRow: MenuRow
+    private val thumbs = ArrayList<View>()
     /** Grootte van het bestand dat nu binnenkomt (game, emulator of BIOS), 0 als de server die niet noemt. */
     @Volatile
     private var total = 0L
@@ -127,16 +135,14 @@ class PlayerActivity : AppCompatActivity() {
         game = Game(romId, name, intent.getStringExtra("cover") ?: old?.coverUrl, pid)
 
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        val root = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
+        root = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
         web = WebView(this).apply {
             setBackgroundColor(Color.BLACK)
             isFocusable = false
         }
         root.addView(web, FrameLayout.LayoutParams(-1, -1))
         screenStyle = Settings.screen(this)
-        if (screenStyle >= Settings.COLOR) {
-            borders = Borders(this, screenStyle).also { root.addView(it, FrameLayout.LayoutParams(-1, -1)) }
-        }
+        makeBorders()
         loading = Loading(this, name)
         loading.cover(game?.coverUrl)
         artwork()
@@ -275,6 +281,7 @@ class PlayerActivity : AppCompatActivity() {
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
                 when {
+                    menu.visibility == View.VISIBLE && screens.visibility == View.VISIBLE -> closeScreens()
                     menu.visibility == View.VISIBLE -> hideMenu()
                     !running -> finish()
                     else -> showMenu()
@@ -514,7 +521,7 @@ class PlayerActivity : AppCompatActivity() {
                     web.evaluateJavascript(HIDE_TOUCH, null)
                     web.evaluateJavascript(NO_WEB_GAMEPADS, null)
                     applyResume()
-                    if (screenStyle != Settings.ORIGINAL) main.post(fit)
+                    main.post(fit)
                 } else {
                     if (state != null) showState(state)
                     // Een minuut niets nieuws: toch het scherm van RomM laten zien, met een eventuele foutmelding.
@@ -527,33 +534,57 @@ class PlayerActivity : AppCompatActivity() {
 
     /** Plaatjes voor het laadscherm en de randen. */
     private fun artwork() {
-        game?.coverUrl?.let { url -> Img.bitmap(url.replace("/cover/small.", "/cover/big."), base, token) { borders?.cover = it } }
+        game?.coverUrl?.let { url ->
+            Img.bitmap(url.replace("/cover/small.", "/cover/big."), base, token) { artCover = it; borders?.cover = it }
+        }
         Thread {
             val info = try { Api.gameInfo(base, token, romId) } catch (e: Exception) { null } ?: return@Thread
             main.post {
                 if (isFinishing) return@post
                 val color = Tv.accentFor(info.slug)
+                artColor = color
                 borders?.color = color
                 loading.backdrop(null, color)
                 info.screenshots.firstOrNull()?.let { url ->
                     Img.bitmap(url, base, token) { if (it != null && !running) loading.backdrop(it, color) }
                 }
-                if (screenStyle == Settings.PICTURE && info.slug.isNotBlank()) {
-                    Img.bitmap("$base/assets/romm/resources/system-art/${info.slug}.jpg", base, token, 1920) { borders?.picture = it }
+                if (info.slug.isNotBlank()) {
+                    Img.bitmap("$base/assets/romm/resources/system-art/${info.slug}.jpg", base, token, 1920) {
+                        artPicture = it
+                        borders?.picture = it
+                    }
                 }
             }
         }.start()
     }
 
+    private fun newBorders(style: Int) = Borders(this, style).also {
+        it.color = artColor
+        it.picture = artPicture
+        it.cover = artCover
+    }
+
+    /** Zet het scherm weer gewoon en legt daarna de randen van de huidige keuze erover. */
+    private fun makeBorders() {
+        borders?.let { root.removeView(it) }
+        borders = null
+        web.scaleX = 1f
+        web.scaleY = 1f
+        web.translationX = 0f
+        web.translationY = 0f
+        if (screenStyle >= Settings.COLOR) {
+            borders = newBorders(screenStyle).also { root.addView(it, root.indexOfChild(web) + 1, FrameLayout.LayoutParams(-1, -1)) }
+        }
+    }
+
+    private fun refit() = web.evaluateJavascript(VIDEO_RECT) { place(it) }
+
     /** Vraagt af en toe de beeldverhouding (die kan in een game wisselen) en past randen of rekken aan. */
     private val fit: Runnable = object : Runnable {
         override fun run() {
             if (isFinishing) return
-            val again = this
-            web.evaluateJavascript(VIDEO_RECT) { reply ->
-                place(reply)
-                main.postDelayed(again, 2000)
-            }
+            refit()
+            main.postDelayed(this, 2000)
         }
     }
 
@@ -818,47 +849,119 @@ class PlayerActivity : AppCompatActivity() {
     // ---------- menu ----------
 
     private fun buildMenu(): View {
-        val card = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            background = box(Tv.PANEL, 16)
-            setPadding(dp(24), dp(20), dp(24), dp(20))
+        val card = menuPanel()
+        card.menuTitle("Paused", intent.getStringExtra("name") ?: "")
+        fun add(icon: String, text: String, action: (MenuRow) -> Unit): MenuRow {
+            lateinit var row: MenuRow
+            row = MenuRow(this, icon, text) { action(row) }
+            card.addView(row)
+            return row
         }
-        card.addView(label("Paused", 20f, Tv.TEXT, true).margins(b = 8))
-        fun add(text: String, primary: Boolean = false, action: () -> Unit): View {
-            val b = button(text, primary, action).margins(t = 8, w = -1)
-            card.addView(b)
-            return b
-        }
-        resume = add("Resume", true) { hideMenu() }
-        add("Save state") { emulator("['save state','savestate']", "Saving state") }
-        add("Load latest state") {
+        resume = add("play", "Resume") { hideMenu() }
+        add("save", "Save state") { emulator("['save state','savestate']", "Saving state") }
+        add("load", "Load latest state") {
             emulator("['load latest','load state','loadstate']", "Loading latest state")
             hideMenu()
         }
-        add("Fast forward on/off") {
+        card.menuLine()
+        add("ff", "Fast forward") { row ->
             fast = !fast
             web.evaluateJavascript(
                 "try{var g=EJS_emulator.gameManager;if(g.setFastForwardRatio)g.setFastForwardRatio(3);g.toggleFastForward(${if (fast) 1 else 0});}catch(e){}", null
             )
-            hideMenu()
-        }
-        add("Restart game") {
+            row.value = if (fast) "On" else "Off"
+        }.value = "Off"
+        screenRow = add("screen", "Screen") { openScreens() }
+        add("pad", "Controls") { showControls() }
+        card.menuLine()
+        add("restart", "Restart game") {
             web.evaluateJavascript("try{EJS_emulator.gameManager.restart();}catch(e){}", null)
             hideMenu()
         }
-        add("Controls") { showControls() }
-        favorite = add("", false) { toggleFavorite() } as TextView
-        add("Quit game") { quit() }
+        favorite = add("nostar", "Favorite") { toggleFavorite() }
+        add("quit", "Quit game") { quit() }
+        screens = menuPanel().apply { visibility = View.GONE }
         return FrameLayout(this).apply {
-            setBackgroundColor(Color.argb(170, 0, 0, 0))
+            setBackgroundColor(Color.argb(60, 0, 0, 0))
             isClickable = true
             visibility = View.GONE
-            addView(card, FrameLayout.LayoutParams(dp(300), -2, Gravity.CENTER))
+            val scroll = android.widget.ScrollView(context).apply {
+                isFocusable = false
+                isFillViewport = true
+                addView(card)
+            }
+            addView(scroll, FrameLayout.LayoutParams(dp(290), -1, Gravity.END).apply { setMargins(0, dp(8), dp(8), dp(8)) })
+            addView(screens, FrameLayout.LayoutParams(dp(150), -1, Gravity.END).apply { setMargins(0, dp(8), dp(306), dp(8)) })
         }
     }
 
+    private fun screenName(i: Int) = Settings.SCREENS[i].removePrefix("Border: ").replaceFirstChar { it.uppercase() }
+
+    /** De plaatjes worden elke keer opnieuw gemaakt, met de hoes en console van deze game. */
+    private fun openScreens() {
+        val panel = screens as LinearLayout
+        panel.removeAllViews()
+        thumbs.clear()
+        panel.gravity = Gravity.CENTER_HORIZONTAL
+        panel.addView(label("Screen", 16f, Tv.TEXT, true).margins(b = 6))
+        for (i in Settings.SCREENS.indices) {
+            val name = label(screenName(i), 10f, Tv.MUTED)
+            val frame = FrameLayout(this)
+            // Een nagemaakt spelbeeldje: lucht en grond.
+            frame.addView(View(this).apply {
+                background = android.graphics.drawable.GradientDrawable(
+                    android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
+                    intArrayOf(Color.rgb(92, 148, 252), Color.rgb(92, 148, 252), Color.rgb(196, 104, 48))
+                )
+            }, FrameLayout.LayoutParams(-1, -1))
+            if (i != Settings.STRETCH) {
+                val sides = newBorders(i)
+                frame.addView(sides, FrameLayout.LayoutParams(-1, -1))
+                val wide = dp(88).toFloat()
+                val game = dp(50) * 4f / 3f
+                sides.place(android.graphics.RectF((wide - game) / 2, 0f, (wide + game) / 2, dp(50).toFloat()))
+            }
+            frame.tvFocus(1.1f, 4)
+            frame.id = View.generateViewId()
+            frame.setOnFocusChangeListener { v, has ->
+                v.animate().scaleX(if (has) 1.1f else 1f).scaleY(if (has) 1.1f else 1f).setDuration(100).start()
+                name.setTextColor(if (has) Tv.TEXT else Tv.MUTED)
+                if (has) chooseScreen(i)
+            }
+            frame.setOnClickListener { closeScreens() }
+            panel.addView(frame, LinearLayout.LayoutParams(dp(88), dp(50)))
+            panel.addView(name.margins(t = 2, b = 4))
+            thumbs.add(frame)
+        }
+        for (t in thumbs) {
+            t.nextFocusLeftId = t.id
+            t.nextFocusRightId = t.id
+        }
+        thumbs.first().nextFocusUpId = thumbs.first().id
+        thumbs.last().nextFocusDownId = thumbs.last().id
+        panel.visibility = View.VISIBLE
+        thumbs[screenStyle].requestFocus()
+    }
+
+    /** Meteen toepassen, zodat je achter het menu ziet hoe het wordt. */
+    private fun chooseScreen(i: Int) {
+        if (i == screenStyle) return
+        screenStyle = i
+        Settings.setScreen(this, i)
+        screenRow.value = screenName(i)
+        makeBorders()
+        main.post { refit() }
+    }
+
+    private fun closeScreens() {
+        screens.visibility = View.GONE
+        screenRow.requestFocus()
+    }
+
     private fun favoriteText() {
-        favorite.text = if (Local.isFavorite(this, romId)) "\u2605 Remove from favorites" else "\u2606 Add to favorites"
+        val on = Local.isFavorite(this, romId)
+        favorite.icon = if (on) "star" else "nostar"
+        favorite.value = if (on) "Yes" else "No"
     }
 
     private fun toggleFavorite() {
@@ -883,6 +986,8 @@ class PlayerActivity : AppCompatActivity() {
         releaseAll()
         pause(true)
         favoriteText()
+        screenRow.value = screenName(screenStyle)
+        screens.visibility = View.GONE
         menu.visibility = View.VISIBLE
         resume.requestFocus()
     }

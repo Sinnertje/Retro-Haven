@@ -2,7 +2,6 @@ package nl.ourhaven.retrohaven.tv
 
 import android.app.Activity
 import android.content.Context
-import androidx.appcompat.app.AlertDialog
 import nl.ourhaven.retrohaven.Platform
 
 /** Instellingen van de TV-app, te openen vanuit het linkermenu. */
@@ -19,11 +18,12 @@ object Settings {
     const val PICTURE = 3
     const val COVER = 4
     const val ARCADE = 5
-    private val SCREENS = arrayOf(
+    val SCREENS = arrayOf(
         "Original", "Stretch to fit", "Border: console color", "Border: console picture",
         "Border: game cover", "Border: arcade cabinet"
     )
     fun screen(c: Context): Int = p(c).getInt("screen", ORIGINAL).coerceIn(0, SCREENS.size - 1)
+    fun setScreen(c: Context, i: Int) = p(c).edit().putInt("screen", i).apply()
 
     /** Na hoeveel minuten niets doen de filmpjes beginnen; 0 = uit. */
     fun screensaver(c: Context): Int = p(c).getInt("screensaver", 3)
@@ -31,81 +31,80 @@ object Settings {
     private val MINUTES = intArrayOf(1, 3, 5, 0)
     private fun minutesText(m: Int) = if (m == 0) "Off" else if (m == 1) "1 minute" else "$m minutes"
 
+    private fun onOff(on: Boolean) = if (on) "On" else "Off"
+
     fun show(a: Activity, platforms: List<Platform>, changed: () -> Unit) {
-        val items = arrayOf(
-            "Auto save when quitting a game:  " + if (autoSave(a)) "On" else "Off",
-            "Screensaver with videos:  " + minutesText(screensaver(a)),
-            "Show systems", "Credits",
-            "Screen:  " + SCREENS[screen(a)]
-        )
-        AlertDialog.Builder(a)
-            .setTitle("Settings")
-            .setItems(items) { _, i ->
-                when (i) {
-                    0 -> {
-                        p(a).edit().putBoolean("auto_save", !autoSave(a)).apply()
-                        show(a, platforms, changed)
-                    }
-                    1 -> screensaverChoice(a, platforms, changed)
-                    2 -> systems(a, platforms, changed)
-                    3 -> credits(a)
-                    else -> screenChoice(a, platforms, changed)
-                }
-            }
-            .setPositiveButton("Close", null)
-            .show()
+        val menu = SideMenu(a, "Settings")
+        menu.row("save", "Auto save on quit", onOff(autoSave(a))) { row ->
+            p(a).edit().putBoolean("auto_save", !autoSave(a)).apply()
+            row.value = onOff(autoSave(a))
+        }
+        menu.row("moon", "Screensaver with videos", minutesText(screensaver(a))) { screensaverChoice(a, it) }
+        menu.row("screen", "Screen while playing", SCREENS[screen(a)].removePrefix("Border: ")) { screenChoice(a, it) }
+        menu.line()
+        menu.row("grid", "Show systems", "\u203A") { systems(a, platforms, changed) }
+        menu.row("info", "Credits", "\u203A") { credits(a) }
+        menu.show()
     }
 
-    private fun screenChoice(a: Activity, platforms: List<Platform>, changed: () -> Unit) {
-        AlertDialog.Builder(a)
-            .setTitle("Screen while playing")
-            .setSingleChoiceItems(SCREENS, screen(a)) { d, i ->
-                p(a).edit().putInt("screen", i).apply()
-                d.dismiss()
-                show(a, platforms, changed)
+    private fun screenChoice(a: Activity, from: MenuRow) {
+        val menu = SideMenu(a, "Screen while playing")
+        val now = screen(a)
+        for ((i, name) in SCREENS.withIndex()) {
+            menu.row(if (i == now) "check" else "screen", name) {
+                setScreen(a, i)
+                from.value = name.removePrefix("Border: ")
+                menu.dismiss()
             }
-            .show()
+        }
+        menu.show(now)
     }
 
-    private fun screensaverChoice(a: Activity, platforms: List<Platform>, changed: () -> Unit) {
-        AlertDialog.Builder(a)
-            .setTitle("Screensaver after")
-            .setSingleChoiceItems(MINUTES.map { minutesText(it) }.toTypedArray(), MINUTES.indexOf(screensaver(a))) { d, i ->
-                p(a).edit().putInt("screensaver", MINUTES[i]).apply()
-                d.dismiss()
-                show(a, platforms, changed)
+    private fun screensaverChoice(a: Activity, from: MenuRow) {
+        val menu = SideMenu(a, "Screensaver after")
+        val now = screensaver(a)
+        for (m in MINUTES) {
+            menu.row(if (m == now) "check" else "moon", minutesText(m)) {
+                p(a).edit().putInt("screensaver", m).apply()
+                from.value = minutesText(m)
+                menu.dismiss()
             }
-            .show()
+        }
+        menu.show(MINUTES.indexOf(now))
     }
 
-    /** Aangevinkt = zichtbaar. */
+    /** On = zichtbaar; bewaard zodra je het menu sluit. */
     private fun systems(a: Activity, platforms: List<Platform>, changed: () -> Unit) {
         val off = Hidden.slugs(a)
         val on = BooleanArray(platforms.size) { platforms[it].slug !in off }
-        AlertDialog.Builder(a)
-            .setTitle("Show systems")
-            .setMultiChoiceItems(platforms.map { it.name }.toTypedArray(), on) { _, i, checked -> on[i] = checked }
-            .setPositiveButton("Save") { _, _ ->
-                // Keuzes voor systemen die nu niet op de server staan blijven zoals ze waren.
-                val slugs = HashSet(off)
-                platforms.forEachIndexed { i, p -> if (on[i]) slugs.remove(p.slug) else slugs.add(p.slug) }
+        val menu = SideMenu(a, "Show systems", "Press B when you're done")
+        for ((i, p) in platforms.withIndex()) {
+            menu.row(null, p.name, onOff(on[i])) { row ->
+                on[i] = !on[i]
+                row.value = onOff(on[i])
+            }
+        }
+        menu.onClose = {
+            // Keuzes voor systemen die nu niet op de server staan blijven zoals ze waren.
+            val slugs = HashSet(off)
+            platforms.forEachIndexed { i, p -> if (on[i]) slugs.remove(p.slug) else slugs.add(p.slug) }
+            if (slugs != off) {
                 Hidden.setSlugs(a, slugs)
                 changed()
             }
-            .setNegativeButton("Cancel", null)
-            .show()
+        }
+        menu.show()
     }
 
     private fun credits(a: Activity) {
-        AlertDialog.Builder(a)
-            .setTitle("Credits")
-            .setMessage(
-                "System artwork: Art Book Next for ES-DE by anthonycaccese.\n" +
-                    "Outline System Artwork by Joppa Fallston, inspired by denizonm.\n" +
-                    "License: CC BY-NC-SA 2.0 (non-commercial). Images resized.\n\n" +
-                    "Full screen system pictures (loaded from your own server): Colorfully Details by Jamesinorbit and Viking."
-            )
-            .setPositiveButton("Close", null)
-            .show()
+        val menu = SideMenu(a, "Credits")
+        menu.info(
+            "System artwork: Art Book Next for ES-DE by anthonycaccese.\n" +
+                "Outline System Artwork by Joppa Fallston, inspired by denizonm.\n" +
+                "License: CC BY-NC-SA 2.0 (non-commercial). Images resized.\n\n" +
+                "Full screen system pictures (loaded from your own server): Colorfully Details by Jamesinorbit and Viking."
+        )
+        menu.row("quit", "Close") { menu.dismiss() }
+        menu.show()
     }
 }

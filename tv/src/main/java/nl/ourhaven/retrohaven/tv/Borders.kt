@@ -113,7 +113,7 @@ class Borders(context: Context, private val style: Int) : View(context) {
     private fun cabinet(canvas: Canvas) {
         canvas.drawColor(Color.rgb(24, 22, 34))
         val side = game.left
-        if (side < context.dp(20)) return
+        if (side < context.dp(6)) return
         val h = height.toFloat()
         val colors = intArrayOf(Color.rgb(232, 60, 70), Color.rgb(250, 170, 40), Color.rgb(60, 190, 220))
         paint.style = Paint.Style.STROKE
