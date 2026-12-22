@@ -82,6 +82,13 @@ class MenuIcon(private val kind: String) : Drawable() {
                 paint.style = Paint.Style.FILL
                 canvas.drawCircle(-5f, -3f, 2.5f, paint); canvas.drawCircle(3f, -6f, 2.5f, paint); canvas.drawCircle(5f, 4f, 2.5f, paint)
             }
+            "gear" -> {
+                canvas.drawCircle(0f, 0f, 8f, paint)
+                for (i in 0 until 8) {
+                    val a = i * Math.PI / 4
+                    line((8 * cos(a)).toFloat(), (8 * sin(a)).toFloat(), (13 * cos(a)).toFloat(), (13 * sin(a)).toFloat())
+                }
+            }
             "screen" -> { box(-14f, -11f, 14f, 7f, 2f); line(-6f, 13f, 6f, 13f) }
             "quit" -> { line(-10f, -10f, 10f, 10f); line(-10f, 10f, 10f, -10f) }
             "moon" -> {

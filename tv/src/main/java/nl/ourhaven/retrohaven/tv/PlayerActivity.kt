@@ -86,6 +86,8 @@ class PlayerActivity : AppCompatActivity() {
     private var gbRow: MenuRow? = null
     private var gbaRow: MenuRow? = null
     private var sharpOn = false
+    /** Het eigen menu van de emulator staat open; de controller bedient dan dat menu. */
+    private var emuMenu = false
     private val thumbs = ArrayList<View>()
     /** Grootte van het bestand dat nu binnenkomt (game, emulator of BIOS), 0 als de server die niet noemt. */
     @Volatile
@@ -287,6 +289,7 @@ class PlayerActivity : AppCompatActivity() {
                 when {
                     menu.visibility == View.VISIBLE && screens.visibility == View.VISIBLE -> closeScreens()
                     menu.visibility == View.VISIBLE -> hideMenu()
+                    emuMenu -> emulatorNav("back")
                     !running -> finish()
                     else -> showMenu()
                 }
@@ -610,7 +613,7 @@ class PlayerActivity : AppCompatActivity() {
     private val fit: Runnable = object : Runnable {
         override fun run() {
             if (isFinishing) return
-            refit()
+            if (!emuMenu) refit()
             main.postDelayed(this, 2000)
         }
     }
@@ -750,6 +753,10 @@ class PlayerActivity : AppCompatActivity() {
             return true
         }
         if (menu.visibility == View.VISIBLE) return super.dispatchKeyEvent(e)
+        if (emuMenu) {
+            emulatorKey(e)
+            return true
+        }
         // Zolang er geen spel draait, gaat Terug altijd terug.
         // Op de controller doet B hetzelfde; die heeft vaak geen Terug-knop.
         if (!running && (e.keyCode == KeyEvent.KEYCODE_BACK || e.keyCode == KeyEvent.KEYCODE_BUTTON_B)) {
@@ -824,7 +831,7 @@ class PlayerActivity : AppCompatActivity() {
     }
 
     override fun dispatchGenericMotionEvent(e: MotionEvent): Boolean {
-        if (menu.visibility == View.VISIBLE || !running ||
+        if (menu.visibility == View.VISIBLE || emuMenu || !running ||
             e.source and InputDevice.SOURCE_JOYSTICK != InputDevice.SOURCE_JOYSTICK ||
             e.action != MotionEvent.ACTION_MOVE
         ) return super.dispatchGenericMotionEvent(e)
@@ -930,6 +937,7 @@ class PlayerActivity : AppCompatActivity() {
             applyPicture()
         }.apply { value = if (Settings.gbaFix(this@PlayerActivity)) "On" else "Off" }
         add("pad", "Controls") { showControls() }
+        add("gear", "Emulator menu") { openEmulatorMenu() }
         card.menuLine()
         add("restart", "Restart game") {
             web.evaluateJavascript("try{EJS_emulator.gameManager.restart();}catch(e){}", null)
@@ -956,6 +964,56 @@ class PlayerActivity : AppCompatActivity() {
             addView(scroll, FrameLayout.LayoutParams(dp(290), -1, Gravity.END).apply { setMargins(0, dp(8), dp(8), dp(8)) })
             addView(screens, FrameLayout.LayoutParams(dp(150), -1, Gravity.END).apply { setMargins(0, dp(8), dp(306), dp(8)) })
         }
+    }
+
+    /** Het menu van EmulatorJS zelf, voor alles wat ons menu niet heeft. */
+    private fun openEmulatorMenu() {
+        web.evaluateJavascript(EMU_NAV) { r ->
+            if (r?.contains("ok") != true) {
+                Toast.makeText(this, "Couldn't open the emulator menu", Toast.LENGTH_SHORT).show()
+                return@evaluateJavascript
+            }
+            emuMenu = true
+            menu.visibility = View.GONE
+            // Het hele scherm vrij: de balk van de emulator staat onderaan.
+            borders?.visibility = View.GONE
+            web.scaleX = 1f
+            web.scaleY = 1f
+            web.translationX = 0f
+            web.translationY = 0f
+            Toast.makeText(this, "D-pad to choose, A to select, B to close", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun emulatorKey(e: KeyEvent) {
+        if (e.action != KeyEvent.ACTION_DOWN) return
+        val command = when (e.keyCode) {
+            KeyEvent.KEYCODE_DPAD_UP -> "up"
+            KeyEvent.KEYCODE_DPAD_DOWN -> "down"
+            KeyEvent.KEYCODE_DPAD_LEFT -> "left"
+            KeyEvent.KEYCODE_DPAD_RIGHT -> "right"
+            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_BUTTON_A -> "ok"
+            KeyEvent.KEYCODE_BACK, KeyEvent.KEYCODE_BUTTON_B -> "back"
+            KeyEvent.KEYCODE_BUTTON_START -> "close"
+            else -> return
+        }
+        if (e.repeatCount > 0 && (command == "ok" || command == "back")) return
+        if (command == "close") closeEmulatorMenu() else emulatorNav(command)
+    }
+
+    private fun emulatorNav(command: String) {
+        web.evaluateJavascript("window.__rhNav?window.__rhNav('$command'):'close'") { r ->
+            if (r?.contains("close") == true) closeEmulatorMenu()
+        }
+    }
+
+    private fun closeEmulatorMenu() {
+        if (!emuMenu) return
+        emuMenu = false
+        web.evaluateJavascript("try{window.__rhNav('end');}catch(e){}", null)
+        makeBorders()
+        refit()
+        pause(false)
     }
 
     private fun screenName(i: Int) = Settings.SCREENS[i].removePrefix("Border: ").removePrefix("Handheld: ").replaceFirstChar { it.uppercase() }
@@ -1198,6 +1256,83 @@ void main() {
 }
 #endif
 """
+        /** Opent het menu van de emulator en maakt het te bedienen met het kruis. */
+        const val EMU_NAV = """(function(){
+            var e = window.EJS_emulator;
+            if (!e || !e.menu) return 'none';
+            if (!document.getElementById('rh-nav')) {
+                var st = document.createElement('style'); st.id = 'rh-nav';
+                st.textContent = '.rh-sel{outline:3px solid #fff !important;outline-offset:-3px;background:rgba(255,255,255,.28) !important;}';
+                document.head.appendChild(st);
+            }
+            function seen(el) { return el.getClientRects().length > 0 && getComputedStyle(el).visibility !== 'hidden'; }
+            function first(q) { return [].slice.call(document.querySelectorAll(q)).filter(seen)[0]; }
+            var sel = null;
+            function mark(el) {
+                if (sel) sel.classList.remove('rh-sel');
+                sel = el;
+                if (el) { el.classList.add('rh-sel'); el.scrollIntoView({block: 'nearest', inline: 'nearest'}); }
+            }
+            function items() {
+                var popup = first('.ejs_popup_container');
+                var q = 'button,a,input,select,.ejs_menu_button,.ejs_settings_main_bar,.ejs_cheat_row label';
+                var roots = popup ? [popup] : (e.settingsMenuOpen || e.disksMenuOpen)
+                    ? [].slice.call(document.querySelectorAll('.ejs_settings_parent')).filter(seen)
+                    : [document.querySelector('.ejs_menu_bar')];
+                var out = [];
+                roots.forEach(function(r) { if (r) [].push.apply(out, [].slice.call(r.querySelectorAll(q)).filter(seen)); });
+                return out;
+            }
+            function move(dir) {
+                var list = items();
+                if (!list.length) return;
+                if (!sel || list.indexOf(sel) < 0) { mark(list[0]); return; }
+                if (sel.type === 'range' && (dir === 'left' || dir === 'right')) {
+                    if (dir === 'left') sel.stepDown(10); else sel.stepUp(10);
+                    sel.dispatchEvent(new Event('input')); sel.dispatchEvent(new Event('change'));
+                    return;
+                }
+                var a = sel.getBoundingClientRect(), best = null, score = 1e9;
+                list.forEach(function(el) {
+                    if (el === sel) return;
+                    var b = el.getBoundingClientRect();
+                    var dx = (b.left + b.right - a.left - a.right) / 2, dy = (b.top + b.bottom - a.top - a.bottom) / 2;
+                    var main = dir === 'up' ? -dy : dir === 'down' ? dy : dir === 'left' ? -dx : dx;
+                    if (main <= 3) return;
+                    var s = main + 3 * Math.abs(dir === 'up' || dir === 'down' ? dx : dy);
+                    if (s < score) { score = s; best = el; }
+                });
+                if (best) mark(best);
+            }
+            function back() {
+                if (first('.ejs_popup_container')) { e.closePopup(); mark(null); move('down'); return 'ok'; }
+                if (e.settingsMenuOpen || e.disksMenuOpen) {
+                    var b = first('.ejs_back_button');
+                    if (b) b.click();
+                    else {
+                        if (e.settingsMenu) e.settingsMenu.style.display = 'none';
+                        if (e.disksMenu) e.disksMenu.style.display = 'none';
+                        e.settingsMenuOpen = false; e.disksMenuOpen = false;
+                    }
+                    mark(null); setTimeout(function() { move('down'); }, 150);
+                    return 'ok';
+                }
+                return 'close';
+            }
+            window.__rhNav = function(cmd) {
+                if (cmd === 'end') { mark(null); e.menu.close(); document.documentElement.classList.remove('rh-emu'); return 'ok'; }
+                if (cmd === 'back') return back();
+                if (cmd === 'ok') {
+                    if (sel && items().indexOf(sel) >= 0) sel.click();
+                    setTimeout(function() { if (!sel || items().indexOf(sel) < 0) { mark(null); move('down'); } }, 200);
+                } else move(cmd);
+                return 'ok';
+            };
+            document.documentElement.classList.add('rh-emu');
+            e.menu.open(true);
+            setTimeout(function() { move('down'); }, 100);
+            return 'ok';
+        })();"""
         const val NO_WEB_GAMEPADS = "try{navigator.getGamepads=function(){return [];};}catch(e){}"
 
         /** Draait het spel al, en zo niet: welke laadmelding toont de speler (los van de taal). */
@@ -1216,6 +1351,6 @@ void main() {
   return {};
 })()"""
 
-        const val HIDE_TOUCH = "(function(){var s=document.createElement('style');s.textContent='.ejs_virtualGamepad_parent,.ejs_virtualGamepad_open,.ejs_menu_bar{display:none !important;}';document.head.appendChild(s);})();"
+        const val HIDE_TOUCH = "(function(){var s=document.createElement('style');s.textContent='.ejs_virtualGamepad_parent,.ejs_virtualGamepad_open,html:not(.rh-emu) .ejs_menu_bar{display:none !important;}';document.head.appendChild(s);})();"
     }
 }
