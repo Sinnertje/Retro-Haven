@@ -68,10 +68,10 @@ object Play {
     }
 
     /** JavaScript dat de keuzes in de opslag van de RomM-pagina zet; geeft 'changed' als er iets veranderde. */
-    fun script(c: Context, romId: Int, o: PlayOptions): String? {
+    fun script(c: Context, romId: Int, o: PlayOptions, forcedCore: String? = null): String? {
         val values = JSONObject()
         // Eigen keuze van de game gaat voor, anders de vaste emulator van het systeem.
-        val core = core(c, romId)?.takeIf { it in o.cores } ?: systemCore(c, o.slug)?.takeIf { it in o.cores }
+        val core = forcedCore?.takeIf { it in o.cores } ?: core(c, romId)?.takeIf { it in o.cores } ?: systemCore(c, o.slug)?.takeIf { it in o.cores }
         if (core != null) {
             values.put("player:$romId:core", core)
             values.put("player:${o.slug}:core", core)

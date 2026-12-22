@@ -27,7 +27,7 @@ data class GameInfo(
     val rating: String = "", val screenshots: List<String> = emptyList(), val manual: String = ""
 )
 
-data class SaveItem(val kind: String, val id: Int, val name: String, val date: String, val sortKey: String, val thumb: String?)
+data class SaveItem(val kind: String, val id: Int, val name: String, val date: String, val sortKey: String, val thumb: String?, val url: String? = null, val emulator: String = "")
 
 class ApiException(val code: Int, message: String) : Exception(message)
 
@@ -199,7 +199,9 @@ object Api {
                 val shot = o.optJSONObject("screenshot")
                 val sp = shot?.let { s -> listOf("download_path", "file_path").map { s.optString(it, "") }.firstOrNull { it.isNotBlank() && it != "null" } }
                 val thumb = sp?.let { p -> if (p.startsWith("http")) p else if (p.startsWith("/")) base + p else "$base/$p" }
-                out.add(SaveItem(kind, id, name, niceDate(raw), raw, thumb))
+                val url = o.optString("download_path", "").takeIf { it.startsWith("/") }?.let { base.trimEnd('/') + it }
+                val emu = o.optString("emulator", "").takeIf { it != "null" } ?: ""
+                out.add(SaveItem(kind, id, name, niceDate(raw), raw, thumb, url, emu))
             }
         }
         return out.sortedByDescending { it.sortKey }

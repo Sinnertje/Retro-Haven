@@ -181,7 +181,7 @@ class DetailActivity : AppCompatActivity() {
             background = roundBg(C.CHIP, dp(24).toFloat()).apply { setStroke(dp(1), C.OUTLINE) }
             visibility = View.GONE
             layoutParams = LinearLayout.LayoutParams(dp(48), dp(48)).apply { marginEnd = dp(8) }
-            setOnClickListener { start(true) }
+            setOnClickListener { showResume() }
         }
         heart = TextView(this).apply {
             textSize = 22f
@@ -454,6 +454,89 @@ class DetailActivity : AppCompatActivity() {
                 if (details.childCount == 0) details.addView(note("No extra information found in RomM."))
             }
         }
+    }
+
+    // ---------- verder spelen vanaf een stand ----------
+
+    private fun showResume() {
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(8), dp(20), dp(8))
+        }
+        val msg = TextView(this).apply {
+            text = "Loading..."
+            textSize = 14f
+            setTextColor(C.ON_CARD_MUTED)
+        }
+        box.addView(msg)
+        val dlg = AlertDialog.Builder(this)
+            .setTitle("Continue from a state")
+            .setView(ScrollView(this).apply { addView(box) })
+            .setNeutralButton("RomM page") { _, _ -> start(true) }
+            .setNegativeButton("Close", null)
+            .show()
+        io.execute {
+            val items = try {
+                Api.saveItems(base, token, game.id).filter { it.kind == "state" && it.url != null }
+            } catch (e: Exception) { null }
+            main.post {
+                if (isFinishing || !dlg.isShowing) return@post
+                if (items == null || items.isEmpty()) {
+                    msg.text = if (items == null) "Couldn't load the saved states." else "No saved states."
+                    return@post
+                }
+                box.removeAllViews()
+                for (item in items) box.addView(resumeCard(item) {
+                    dlg.dismiss()
+                    startFromState(item)
+                })
+            }
+        }
+    }
+
+    private fun resumeCard(item: SaveItem, pick: () -> Unit): View {
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(8), dp(8), dp(8), dp(8))
+            background = roundBg(C.CHIP, dp(14).toFloat()).apply { setStroke(dp(1), C.OUTLINE) }
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(10) }
+            setOnClickListener { pick() }
+        }
+        if (item.thumb != null) {
+            val shot = ImageView(this).apply {
+                scaleType = ImageView.ScaleType.FIT_CENTER
+                setBackgroundColor(android.graphics.Color.BLACK)
+                roundClip(dp(10).toFloat())
+                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(160)).apply { bottomMargin = dp(8) }
+            }
+            Img.load(shot, item.thumb, base, token)
+            card.addView(shot)
+        }
+        card.addView(TextView(this).apply {
+            text = "▶  " + item.date.ifBlank { item.name }
+            textSize = 14f
+            setTypeface(C.BODY, Typeface.BOLD)
+            setTextColor(C.ON_CARD)
+        })
+        if (item.emulator.isNotBlank()) card.addView(TextView(this).apply {
+            text = item.emulator
+            textSize = 12f
+            setTextColor(C.ON_CARD_MUTED)
+        })
+        return card
+    }
+
+    private fun startFromState(item: SaveItem) {
+        startActivity(
+            Intent(this, PlayerActivity::class.java)
+                .putExtra("romId", game.id)
+                .putExtra("name", game.name)
+                .putExtra("cover", game.coverUrl)
+                .putExtra("pid", game.platformId)
+                .putExtra("hasSave", false)
+                .putExtra("stateUrl", item.url)
+                .putExtra("stateCore", item.emulator)
+        )
     }
 
     // ---------- bewaarstanden beheren ----------

@@ -66,6 +66,10 @@ class PlayerActivity : AppCompatActivity() {
     /** Script met de gekozen emulator en BIOS; null = niets in te stellen. */
     private var playScript: String? = null
     private var playReloaded = false
+    /** Gekozen stand om vanaf verder te spelen: adres op de server, en het opgehaalde bestand. */
+    private var resumeUrl: String? = null
+    private var resumeReady = false
+    private var resumeUntil = 0L
     private var soundOn = true
     private var orientationChoice = 0 // 0 automatisch, 1 liggend, 2 rechtop
     private var startedAt = 0L
@@ -94,6 +98,26 @@ class PlayerActivity : AppCompatActivity() {
     private val layoutListener = androidx.core.util.Consumer<WindowLayoutInfo> { info -> onLayoutInfo(info) }
 
     /** Kleine brug naar het webvenster: laat de telefoon trillen als een aanraakknop wordt ingedrukt. */
+    /** Slot -1 is de stand die op de gamepagina is gekozen. */
+    private fun slotFile(slot: Int): java.io.File =
+        if (slot < 0) java.io.File(cacheDir, "resume.state") else Slots.state(this, romId, slot)
+
+    /** Zet de gekozen stand in het draaiende spel. Even wachten, want RomM laadt na de start zelf ook nog iets. */
+    private fun applyResume() {
+        if (!resumeReady) return
+        main.postDelayed({
+            if (isFinishing) return@postDelayed
+            web.evaluateJavascript(slotJsLoad.replace("%SLOT%", "-1")) { r ->
+                Toast.makeText(
+                    this,
+                    if (r?.contains("ok") == true) "Continued from your state" else "Couldn't load that state",
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
+        }, 2500)
+        resumeUntil = System.currentTimeMillis() + 6000
+    }
+
     inner class Bridge {
         @JavascriptInterface
         fun vibrate() {
@@ -134,7 +158,7 @@ class PlayerActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun slotChunks(slot: Int): Int {
-            val f = Slots.state(this@PlayerActivity, romId, slot)
+            val f = slotFile(slot)
             if (!f.exists()) return 0
             return ((f.length() + Slots.CHUNK - 1) / Slots.CHUNK).toInt()
         }
@@ -142,7 +166,7 @@ class PlayerActivity : AppCompatActivity() {
         @JavascriptInterface
         fun slotRead(slot: Int, i: Int): String {
             return try {
-                val f = Slots.state(this@PlayerActivity, romId, slot)
+                val f = slotFile(slot)
                 java.io.RandomAccessFile(f, "r").use { r ->
                     r.seek(i.toLong() * Slots.CHUNK)
                     val len = minOf(Slots.CHUNK.toLong(), f.length() - i.toLong() * Slots.CHUNK).toInt()
@@ -173,6 +197,8 @@ class PlayerActivity : AppCompatActivity() {
         val coverUrl = intent.getStringExtra("cover")
         val baseHost = java.net.URI(base).host
         // Staat er al een bewaarstand? Dan drukken we niet zelf op Play, zodat de keuzelijst van RomM zichtbaar blijft.
+        resumeUrl = intent.getStringExtra("stateUrl")
+        resumeUntil = Long.MAX_VALUE
         val hasSave = if (intent.hasExtra("hasSave")) intent.getBooleanExtra("hasSave", false) else Local.hasSave(this, romId)
 
         game = Game(romId, gameName, coverUrl, intent.getIntExtra("pid", -1))
@@ -356,8 +382,12 @@ class PlayerActivity : AppCompatActivity() {
 
             override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
                 if (request.method != "GET") return null
-                val u = request.url
+                var u = request.url
                 if (u.scheme != "https" || u.host != baseHost) return null
+                // Zolang we op de gekozen stand starten: elke stand die RomM ophaalt wordt die gekozen stand.
+                val wanted = resumeUrl
+                if (wanted != null && System.currentTimeMillis() < resumeUntil &&
+                    Regex("/api/states/\\d+/content").matches(u.path ?: "")) u = android.net.Uri.parse(wanted)
                 return try {
                     val c = URL(u.toString()).openConnection() as HttpURLConnection
                     c.connectTimeout = 15000
@@ -411,7 +441,22 @@ class PlayerActivity : AppCompatActivity() {
 
         startedAt = System.currentTimeMillis()
         Thread {
-            val script = Play.load(base, token, romId)?.let { Play.script(this, romId, it) }
+            val core = intent.getStringExtra("stateCore")?.takeIf { it.isNotBlank() }
+            val script = Play.load(base, token, romId)?.let { Play.script(this, romId, it, core) }
+            resumeUrl?.let { url ->
+                resumeReady = try {
+                    val c = URL(url).openConnection() as HttpURLConnection
+                    c.connectTimeout = 15000
+                    c.readTimeout = 60000
+                    c.setRequestProperty("Authorization", "Bearer $token")
+                    if (c.responseCode !in 200..299) false else {
+                        c.inputStream.use { input -> slotFile(-1).outputStream().use { input.copyTo(it) } }
+                        true
+                    }
+                } catch (e: Exception) {
+                    false
+                }
+            }
             main.post {
                 if (isFinishing) return@post
                 playScript = script
@@ -431,6 +476,10 @@ class PlayerActivity : AppCompatActivity() {
                 if (r == "true") {
                     gameRunning = true
                     updateController()
+                    if (resumeUrl != null) {
+                        if (resumeReady) applyResume()
+                        else Toast.makeText(this@PlayerActivity, "Couldn't download that state", Toast.LENGTH_LONG).show()
+                    }
                 } else {
                     main.postDelayed(this, 700)
                 }
