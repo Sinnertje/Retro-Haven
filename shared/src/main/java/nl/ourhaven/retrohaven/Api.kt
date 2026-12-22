@@ -393,6 +393,58 @@ object Api {
         request(base, "/api/roms/$romId/props", token, "PUT", body.toString())
     }
 
+    /**
+     * Andere games uit dezelfde serie, over alle systemen, met de naam van het systeem.
+     * Eerst op de serie of franchise die RomM kent; weet RomM dat niet, dan op het begin van de titel.
+     */
+    fun series(base: String, token: String, romId: Int, title: String): List<Pair<Game, String>> {
+        val own = JSONObject(request(base, "/api/roms/$romId", token))
+        val found = LinkedHashMap<Int, Pair<Game, String>>()
+
+        fun nameOf(g: JSONObject) = listOf("name", "fs_name_no_ext").map { g.optString(it, "") }
+            .firstOrNull { it.isNotBlank() && it != "null" } ?: "?"
+        fun meta(g: JSONObject, key: String): List<String> = strList(g.optJSONObject("metadatum")?.opt(key))
+
+        fun search(query: String, matches: (JSONObject) -> Boolean) {
+            val o = JSONObject(
+                request(
+                    base, "/api/roms?limit=60&order_by=name&$query&with_char_index=false&with_filter_values=false" +
+                        "&with_rom_id_index=false&with_total=false", token
+                )
+            )
+            val items = o.getJSONArray("items")
+            for (i in 0 until items.length()) {
+                val g = items.getJSONObject(i)
+                val id = g.getInt("id")
+                // controle op de inhoud: kent de server het filter niet, dan krijgen we niet zomaar alles
+                if (id == romId || !matches(g)) continue
+                val platform = listOf("platform_display_name", "platform_name").map { g.optString(it, "") }
+                    .firstOrNull { it.isNotBlank() && it != "null" } ?: ""
+                found.getOrPut(id) { Game(id, nameOf(g), coverOf(base, g), g.optInt("platform_id", -1)) to platform }
+            }
+        }
+
+        fun enc(s: String) = java.net.URLEncoder.encode(s, "UTF-8")
+        for (key in listOf("collections", "franchises")) for (value in meta(own, key).take(3)) {
+            search("$key=${enc(value)}") { value in meta(it, key) }
+        }
+
+        if (found.isEmpty()) {
+            // "Sonic the Hedgehog 2 (USA)" -> "Sonic the Hedgehog"
+            val stem = title.replace(Regex("\\(.*?\\)|\\[.*?]"), "").split(":", " - ")[0].trim()
+                .replace(Regex("\\s+(\\d+|II|III|IV|V|VI)$"), "")
+            if (stem.length >= 4) search("search_term=${enc(stem)}") {
+                val n = nameOf(it)
+                n.startsWith(stem, ignoreCase = true) && n.getOrNull(stem.length)?.isLetter() != true
+            }
+        }
+
+        // dezelfde titel op hetzelfde systeem maar één keer, en niet de game zelf in een andere versie
+        val pid = own.optInt("platform_id", -1)
+        val seen = hashSetOf("$pid|${title.lowercase()}")
+        return found.values.filter { seen.add("${it.first.platformId}|${it.first.name.lowercase()}") }.take(30)
+    }
+
     private fun strList(v: Any?): List<String> = when (v) {
         is JSONArray -> (0 until v.length()).flatMap { strList(v.opt(it)) }
         is JSONObject -> listOf("name", "rating", "title", "value")

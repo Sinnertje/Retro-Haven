@@ -41,6 +41,7 @@ class DetailActivity : AppCompatActivity() {
     private lateinit var loadBtn: TextView
     private lateinit var heart: TextView
     private lateinit var details: LinearLayout
+    private lateinit var seriesBox: LinearLayout
     private lateinit var loading: ProgressBar
     private lateinit var statusBtn: TextView
     private lateinit var optionRow: LinearLayout
@@ -273,6 +274,9 @@ class DetailActivity : AppCompatActivity() {
         }
         col.addView(loading)
         col.addView(details)
+        seriesBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        col.addView(seriesBox)
+        loadSeries()
 
         root.addView(ScrollView(this).apply {
             addView(col)
@@ -556,6 +560,67 @@ class DetailActivity : AppCompatActivity() {
                 if (details.childCount == 0) details.addView(note("No extra information found in RomM."))
             }
         }
+    }
+
+    // ---------- meer uit de serie ----------
+
+    private fun loadSeries() {
+        io.execute {
+            val hidden = Local.hiddenPlatforms(this)
+            val list = try { Api.series(base, token, game.id, game.name) } catch (e: Exception) { return@execute }
+                .filter { it.first.platformId !in hidden }
+            if (list.isEmpty()) return@execute
+            main.post { if (!isFinishing) showSeries(list) }
+        }
+    }
+
+    private fun showSeries(list: List<Pair<Game, String>>) {
+        seriesBox.addView(TextView(this).apply {
+            text = "More in this series"
+            textSize = 17f
+            setTypeface(C.BODY, Typeface.BOLD)
+            setTextColor(C.TEXT)
+            setPadding(0, dp(20), 0, dp(10))
+        })
+        val strip = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        for ((g, platform) in list) {
+            val tile = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setOnClickListener {
+                    startActivity(
+                        android.content.Intent(this@DetailActivity, DetailActivity::class.java)
+                            .putExtra("romId", g.id).putExtra("name", g.name)
+                            .putExtra("cover", g.coverUrl).putExtra("pid", g.platformId)
+                    )
+                }
+            }
+            tile.addView(ImageView(this).apply {
+                scaleType = ImageView.ScaleType.CENTER_CROP
+                background = roundBg(C.CARD, dp(10).toFloat())
+                roundClip(dp(10).toFloat())
+                Img.load(this, g.coverUrl, base, token)
+            }, LinearLayout.LayoutParams(dp(108), dp(146)))
+            tile.addView(TextView(this).apply {
+                text = g.name
+                textSize = 12f
+                setTextColor(C.TEXT)
+                maxLines = 2
+                ellipsize = android.text.TextUtils.TruncateAt.END
+                setPadding(0, dp(5), 0, 0)
+            })
+            tile.addView(TextView(this).apply {
+                text = platform
+                textSize = 11f
+                setTextColor(C.MUTED)
+                maxLines = 1
+                ellipsize = android.text.TextUtils.TruncateAt.END
+            })
+            strip.addView(tile, LinearLayout.LayoutParams(dp(108), ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(10) })
+        }
+        seriesBox.addView(android.widget.HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            addView(strip)
+        })
     }
 
     // ---------- verder spelen vanaf een stand ----------

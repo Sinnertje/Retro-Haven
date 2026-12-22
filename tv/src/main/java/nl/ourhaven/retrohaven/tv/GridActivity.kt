@@ -29,6 +29,11 @@ import java.util.concurrent.Executors
 
 /** De gamelijst van een systeem, de favorieten of het zoekresultaat, over het hele scherm. */
 class GridActivity : AppCompatActivity() {
+    companion object {
+        /** De serie die vanaf een gamepagina wordt geopend. */
+        var series: List<Game> = emptyList()
+    }
+
     private val idle = Idle(this)
 
     override fun onResume() {
@@ -161,6 +166,7 @@ class GridActivity : AppCompatActivity() {
         val name = intent.getStringExtra("name").orEmpty()
         when {
             intent.getBooleanExtra("favorites", false) -> showLocal("Favorites") { Hidden.games(this, Local.favorites(this)) }
+            intent.getBooleanExtra("series", false) -> showLocal("More in this series") { series }
             pid >= 0 -> show(name, pid, "")
             else -> show("All games", null, "")
         }

@@ -196,7 +196,24 @@ class DetailActivity : AppCompatActivity() {
         }
         favText()
         buttons.addView(fav)
+        // Verschijnt alleen als er meer games uit dezelfde serie zijn.
+        val series = pill(button("Series") {})
+        series.visibility = android.view.View.GONE
+        buttons.addView(series.margins(l = 10))
         col.addView(buttons)
+        io.execute {
+            val found = try { Api.series(base, token, game.id, game.name) } catch (e: Exception) { return@execute }
+            val list = Hidden.games(this, found.map { it.first })
+            if (list.isEmpty()) return@execute
+            main.post {
+                if (isFinishing) return@post
+                series.visibility = android.view.View.VISIBLE
+                series.setOnClickListener {
+                    GridActivity.series = list
+                    startActivity(Intent(this, GridActivity::class.java).putExtra("series", true))
+                }
+            }
+        }
         // Onderaan: groot vak voor het filmpje met rechts twee screenshots; vult de rest van het scherm.
         val media = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         col.addView(media, LinearLayout.LayoutParams(-1, 0, 1f).apply { topMargin = dp(14) })
