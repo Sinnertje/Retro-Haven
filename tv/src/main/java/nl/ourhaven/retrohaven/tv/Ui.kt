@@ -2,9 +2,14 @@ package nl.ourhaven.retrohaven.tv
 
 import android.content.Context
 import android.content.Intent
+import android.graphics.Canvas
+import android.graphics.ColorFilter
+import android.graphics.Paint
+import android.graphics.PixelFormat
 import android.graphics.Color
 import android.graphics.Outline
 import android.graphics.Typeface
+import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.StateListDrawable
 import android.view.Gravity
@@ -23,16 +28,48 @@ import nl.ourhaven.retrohaven.Local
 import nl.ourhaven.retrohaven.Store
 import nl.ourhaven.retrohaven.dp
 
-/** Kleuren van het Neon-thema op TV. */
+/** Dezelfde kleuren als het Neon-thema van de telefoon-app. */
 object Tv {
-    val BG = Color.parseColor("#0D0B1A")
-    val PANEL = Color.parseColor("#171333")
-    val CARD = Color.parseColor("#1D1840")
-    val BUTTON = Color.parseColor("#342D63")
-    val CYAN = Color.parseColor("#38E8FF")
-    val PINK = Color.parseColor("#FF6AD5")
-    val TEXT = Color.parseColor("#F4F2FF")
-    val MUTED = Color.parseColor("#B7B2D6")
+    val BG = Color.BLACK
+    val PANEL = Color.parseColor("#0C0A18")
+    val CARD = Color.parseColor("#15122A")
+    val BUTTON = Color.argb(45, 255, 255, 255)
+    val ACCENT = Color.parseColor("#F08A3C")
+    val STAR = Color.parseColor("#F2B84B")
+    val TEXT = Color.WHITE
+    val MUTED = Color.parseColor("#A09DB8")
+    /** Vaste kleur per systeem, dezelfde als op de telefoon. */
+    private val ACCENTS = intArrayOf(
+        Color.parseColor("#E8554E"), Color.parseColor("#F08A3C"), Color.parseColor("#F2B84B"),
+        Color.parseColor("#5FB3A3"), Color.parseColor("#3A8F9A")
+    )
+
+    fun accentFor(slug: String): Int = ACCENTS[(slug.hashCode() and 0x7fffffff) % ACCENTS.size]
+}
+
+/** Fijn stippenpatroon over een systeemtegel. */
+class Dots(private val d: Float) : Drawable() {
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(24, 255, 255, 255) }
+
+    override fun draw(canvas: Canvas) {
+        val step = 12f * d
+        var row = 0
+        var y = bounds.top + 9f * d
+        while (y < bounds.bottom - 8f * d) {
+            var x = bounds.left + 9f * d + (if (row % 2 == 0) 0f else step / 2f)
+            while (x < bounds.right - 8f * d) {
+                canvas.drawCircle(x, y, 1.1f * d, paint)
+                x += step
+            }
+            y += step
+            row++
+        }
+    }
+
+    override fun setAlpha(alpha: Int) {}
+    override fun setColorFilter(colorFilter: ColorFilter?) {}
+    @Suppress("DEPRECATION", "OVERRIDE_DEPRECATION")
+    override fun getOpacity(): Int = PixelFormat.TRANSLUCENT
 }
 
 fun Context.box(color: Int, radius: Int = 8) = GradientDrawable().apply {
@@ -66,8 +103,8 @@ fun Context.button(text: String, primary: Boolean = false, action: () -> Unit) =
     textSize = 15f
     typeface = Typeface.DEFAULT_BOLD
     gravity = Gravity.CENTER
-    setTextColor(if (primary) Tv.BG else Tv.TEXT)
-    background = box(if (primary) Tv.CYAN else Tv.BUTTON)
+    setTextColor(if (primary) Color.BLACK else Tv.TEXT)
+    background = box(if (primary) Color.WHITE else Tv.BUTTON)
     setPadding(dp(18), dp(9), dp(18), dp(9))
     tvFocus()
     setOnClickListener { action() }

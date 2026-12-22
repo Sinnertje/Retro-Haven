@@ -1,6 +1,9 @@
 package nl.ourhaven.retrohaven.tv
 
 import android.content.Intent
+import android.graphics.Color
+import android.graphics.drawable.Drawable
+import android.graphics.drawable.LayerDrawable
 import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.os.Handler
@@ -30,7 +33,6 @@ import java.util.concurrent.Executors
 class HomeActivity : AppCompatActivity() {
     private val io = Executors.newSingleThreadExecutor()
     private val main = Handler(Looper.getMainLooper())
-    private var added: List<Game> = emptyList()
     private var platforms: List<Platform> = emptyList()
     private var shown = ""
     private var error = ""
@@ -64,7 +66,7 @@ class HomeActivity : AppCompatActivity() {
     }
 
     private fun signature() = Local.recent(this).joinToString { "${it.id}:${it.coverUrl}" } + "|" +
-        Local.favorites(this).joinToString { "${it.id}:${it.coverUrl}" } + "|" + added.size + "|" + platforms.size + "|" + error
+        Local.favorites(this).joinToString { "${it.id}:${it.coverUrl}" } + "|" + platforms.size + "|" + error
 
     private fun load() {
         val base = Store.base(this)
@@ -73,8 +75,7 @@ class HomeActivity : AppCompatActivity() {
         io.execute {
             try {
                 val p = Api.platforms(base, token)
-                val a = Api.games(base, token, null, null, 0, 20, "", false, "created_at", "desc").items
-                main.post { platforms = p; added = a; build(); checkCovers() }
+                main.post { platforms = p; build(); checkCovers() }
             } catch (e: ApiException) {
                 main.post {
                     if (e.code == 401 || e.code == 403) {
@@ -121,7 +122,7 @@ class HomeActivity : AppCompatActivity() {
             clipToPadding = false
         }
         if (error.isNotEmpty()) {
-            col.addView(label(error, 14f, Tv.PINK).margins(t = 12))
+            col.addView(label(error, 14f, Tv.STAR).margins(t = 12))
             col.addView(button("Try again") { load() }.margins(t = 8))
         }
 
@@ -129,18 +130,26 @@ class HomeActivity : AppCompatActivity() {
         val recent = Local.recent(this)
         recent.firstOrNull()?.let { g -> first = hero(col, g) }
         row(col, "Continue playing", recent.drop(1))?.let { if (first == null) first = it }
-        row(col, "Favorites", Local.favorites(this))?.let { if (first == null) first = it }
-        row(col, "Recently added", added)?.let { if (first == null) first = it }
 
         if (platforms.isNotEmpty()) {
-            col.addView(label("Systems", 16f, Tv.TEXT, true).margins(t = 16, b = 8))
-            val line = line()
-            for (p in platforms) {
-                val tile = systemTile(p)
-                line.addView(tile)
-                if (first == null) first = tile
+            col.addView(label("Systems", 16f, Tv.TEXT, true).margins(t = 16, b = 4))
+            for (group in platforms.chunked(COLUMNS)) {
+                val line = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    clipChildren = false
+                    clipToPadding = false
+                }
+                for (p in group) {
+                    val tile = systemTile(p)
+                    line.addView(tile)
+                    if (first == null) first = tile
+                }
+                // Lege plekken, zodat de laatste rij even brede tegels houdt.
+                repeat(COLUMNS - group.size) {
+                    line.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f).apply { setMargins(dp(6), 0, dp(6), 0) })
+                }
+                col.addView(line)
             }
-            col.addView(scroller(line))
         }
 
         val back = Backdrop(this)
@@ -156,7 +165,7 @@ class HomeActivity : AppCompatActivity() {
             home?.requestFocus()
         }, FrameLayout.LayoutParams(dp(RAIL_CLOSED), -1))
         setContentView(back)
-        (recent.firstOrNull() ?: added.firstOrNull())?.let { back.show(it) }
+        recent.firstOrNull()?.let { back.show(it) }
         first?.requestFocus()
     }
 
@@ -193,7 +202,7 @@ class HomeActivity : AppCompatActivity() {
         }
         tool("Home", R.drawable.ic_home, home)
         tool("Search", R.drawable.ic_search) { grid(search = true) }
-        tool("Systems", R.drawable.ic_systems) { grid() }
+        tool("Favorites", R.drawable.ic_star) { startActivity(Intent(this, GridActivity::class.java).putExtra("favorites", true)) }
         tool("Controller", R.drawable.ic_pad) { startActivity(Intent(this, PadActivity::class.java)) }
         tool("Storage", R.drawable.ic_storage) { Downloads.show(this) }
         tool("Update", R.drawable.ic_update) { Updater.check(this) }
@@ -215,33 +224,63 @@ class HomeActivity : AppCompatActivity() {
         bar.layoutParams = bar.layoutParams.apply { this.width = width }
     }
 
-    private fun grid(platformId: Int = -1, search: Boolean = false) {
-        startActivity(Intent(this, GridActivity::class.java).putExtra("pid", platformId).putExtra("search", search))
+    private fun grid(platformId: Int = -1, search: Boolean = false, name: String = "") {
+        startActivity(
+            Intent(this, GridActivity::class.java).putExtra("pid", platformId).putExtra("search", search).putExtra("name", name)
+        )
     }
 
-    /** Logo, naam en aantal games van een systeem. */
+    /** Zelfde tegel als op de telefoon: kleur per systeem, gloed, logo, aantal games en naam. */
     private fun systemTile(p: Platform): View {
+        val accent = Tv.accentFor(p.slug.ifBlank { p.name })
         val tile = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER
-            background = box(Tv.CARD, 10)
-            setPadding(dp(8), dp(8), dp(8), dp(8))
-            tvFocus(1.08f, 10)
-            setOnClickListener { grid(p.id) }
+            setPadding(dp(10), dp(8), dp(10), dp(10))
+            val gradient = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(mix(accent, Tv.CARD, 0.42f), Tv.CARD))
+            gradient.cornerRadius = dp(18).toFloat()
+            background = LayerDrawable(arrayOf<Drawable>(gradient, Dots(resources.displayMetrics.density)))
+            tvFocus(1.07f, 18)
+            setOnClickListener { grid(p.id, name = p.name) }
+        }
+        val glow = View(this).apply {
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                gradientType = GradientDrawable.RADIAL_GRADIENT
+                gradientRadius = dp(46).toFloat()
+                colors = intArrayOf(
+                    Color.argb(150, Color.red(accent), Color.green(accent), Color.blue(accent)),
+                    Color.argb(0, Color.red(accent), Color.green(accent), Color.blue(accent))
+                )
+            }
         }
         val logo = ImageView(this).apply { scaleType = ImageView.ScaleType.FIT_CENTER }
         // RomM bewaart het logo van een systeem als <slug>.ico.
         val base = Store.base(this)
         Img.load(logo, if (p.slug.isNotBlank()) "$base/assets/platforms/${p.slug}.ico" else null, base, Store.token(this))
-        tile.addView(logo, LinearLayout.LayoutParams(dp(48), dp(48)))
-        tile.addView(label(p.name, 12f, Tv.TEXT, true).apply {
-            maxLines = 1
+        val badge = label("${p.count}", 10f, Tv.TEXT, true).apply {
+            background = box(Color.argb(120, 0, 0, 0), 10)
+            setPadding(dp(7), dp(1), dp(7), dp(1))
+        }
+        val top = FrameLayout(this)
+        top.addView(glow, FrameLayout.LayoutParams(dp(92), dp(92), Gravity.CENTER))
+        top.addView(logo, FrameLayout.LayoutParams(dp(60), dp(60), Gravity.CENTER))
+        top.addView(badge, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.END))
+        tile.addView(top, LinearLayout.LayoutParams(-1, dp(80)))
+        tile.addView(label(p.name, 13f, Tv.TEXT, true).apply {
+            minLines = 2
+            maxLines = 2
+            gravity = Gravity.CENTER
             ellipsize = android.text.TextUtils.TruncateAt.END
-        }.margins(t = 4))
-        tile.addView(label("${p.count} games", 10f, Tv.MUTED))
-        tile.layoutParams = LinearLayout.LayoutParams(dp(140), dp(108)).apply { marginEnd = dp(12) }
+        }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(4) })
+        tile.layoutParams = LinearLayout.LayoutParams(0, -2, 1f).apply { setMargins(dp(6), dp(6), dp(6), dp(6)) }
         return tile
     }
+
+    private fun mix(a: Int, b: Int, t: Float): Int = Color.rgb(
+        (Color.red(a) * t + Color.red(b) * (1 - t)).toInt(),
+        (Color.green(a) * t + Color.green(b) * (1 - t)).toInt(),
+        (Color.blue(a) * t + Color.blue(b) * (1 - t)).toInt()
+    )
 
     /** Grote balk bovenaan met het laatst gespeelde spel en een screenshot als achtergrond. */
     private fun hero(col: LinearLayout, g: Game): View {
@@ -259,7 +298,7 @@ class HomeActivity : AppCompatActivity() {
             orientation = LinearLayout.VERTICAL
             clipChildren = false
         }
-        text.addView(label("Continue playing", 13f, Tv.PINK))
+        text.addView(label("Continue playing", 13f, Tv.STAR))
         text.addView(label(g.name, 28f, Tv.TEXT, true).apply { maxLines = 2 }.margins(b = 12))
         val buttons = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -334,5 +373,6 @@ class HomeActivity : AppCompatActivity() {
     private companion object {
         const val RAIL_CLOSED = 64
         const val RAIL_OPEN = 180
+        const val COLUMNS = 5
     }
 }

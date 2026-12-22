@@ -29,7 +29,7 @@ class LoginActivity : AppCompatActivity() {
             setPadding(dp(200), dp(32), dp(200), dp(32))
             setBackgroundColor(Tv.BG)
         }
-        col.addView(label("RETRO HAVEN TV", 24f, Tv.CYAN, true))
+        col.addView(label("RETRO HAVEN TV", 24f, Tv.ACCENT, true))
         col.addView(
             label("In RomM: Settings > Client API Tokens > Pair. Enter the 8-digit code below.", 14f, Tv.MUTED)
                 .margins(t = 8, b = 16)
@@ -45,7 +45,7 @@ class LoginActivity : AppCompatActivity() {
         }.margins(b = 8, w = -1)
         val url = field("RomM address", Store.base(this), InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI) as EditText
         val code = field("Pairing code", "", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS) as EditText
-        val status = label("", 14f, Tv.PINK)
+        val status = label("", 14f, Tv.STAR)
         val pair = button("Pair", true) {}
         pair.setOnClickListener {
             val base = url.text.toString().trim().trimEnd('/')

@@ -42,8 +42,8 @@ class Loading(c: Context, name: String) : LinearLayout(c) {
         addView(step.margins(b = 10))
         bar.max = 100
         bar.isIndeterminate = true
-        bar.progressTintList = ColorStateList.valueOf(Tv.CYAN)
-        bar.indeterminateTintList = ColorStateList.valueOf(Tv.CYAN)
+        bar.progressTintList = ColorStateList.valueOf(Tv.ACCENT)
+        bar.indeterminateTintList = ColorStateList.valueOf(Tv.ACCENT)
         bar.progressBackgroundTintList = ColorStateList.valueOf(Tv.BUTTON)
         addView(bar.margins(w = c.dp(340), h = c.dp(10)))
         addView(detail.margins(t = 6))

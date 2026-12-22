@@ -52,9 +52,9 @@ class DetailActivity : AppCompatActivity() {
 
         val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         col.addView(label(game.name, 28f, Tv.TEXT, true).apply { maxLines = 2 })
-        val meta = label("", 14f, Tv.PINK)
+        val meta = label("", 14f, Tv.STAR)
         col.addView(meta.margins(t = 6))
-        val details = label("", 13f, Tv.CYAN)
+        val details = label("", 13f, Tv.ACCENT)
         col.addView(details.margins(t = 4))
         val summary = label("", 14f, Tv.MUTED).apply { maxLines = 4 }
         col.addView(summary.margins(t = 10, b = 18))

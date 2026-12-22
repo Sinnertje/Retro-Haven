@@ -3,12 +3,10 @@ package nl.ourhaven.retrohaven.tv
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
-import android.view.Gravity
 import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
 import android.widget.EditText
 import android.widget.LinearLayout
-import android.widget.ScrollView
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.recyclerview.widget.GridLayoutManager
@@ -20,7 +18,7 @@ import nl.ourhaven.retrohaven.Store
 import nl.ourhaven.retrohaven.dp
 import java.util.concurrent.Executors
 
-/** Menu links, games in een raster rechts. */
+/** De gamelijst van een systeem, de favorieten of het zoekresultaat, over het hele scherm. */
 class GridActivity : AppCompatActivity() {
     private val io = Executors.newSingleThreadExecutor()
     private val main = Handler(Looper.getMainLooper())
@@ -33,83 +31,43 @@ class GridActivity : AppCompatActivity() {
     private var generation = 0
     private lateinit var heading: android.widget.TextView
     private lateinit var grid: RecyclerView
-    private lateinit var menu: LinearLayout
+    private lateinit var empty: android.widget.TextView
     private val adapter = Games()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val root = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-        }
-        menu = LinearLayout(this).apply {
+        val page = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(20), dp(24), dp(16), dp(24))
-        }
-        root.addView(ScrollView(this).apply {
-            setBackgroundColor((Tv.PANEL and 0x00FFFFFF) or (0xD8 shl 24))
-            isFocusable = false
-            addView(menu)
-        }, LinearLayout.LayoutParams(dp(220), -1))
-        val right = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(24), dp(24), dp(24), 0)
+            setPadding(dp(32), dp(24), dp(32), 0)
         }
         heading = label("", 22f, Tv.TEXT, true)
-        right.addView(heading)
-        right.addView(label("A = open    B = back    Y = favorite", 12f, Tv.MUTED).margins(t = 2, b = 8))
+        page.addView(heading)
+        page.addView(label("A = open    B = back    Y = favorite", 12f, Tv.MUTED).margins(t = 2, b = 8))
+        empty = label("", 14f, Tv.MUTED)
+        page.addView(empty)
         grid = RecyclerView(this).apply {
-            layoutManager = GridLayoutManager(this@GridActivity, 5)
+            layoutManager = GridLayoutManager(this@GridActivity, 7)
             adapter = this@GridActivity.adapter
             clipToPadding = false
             clipChildren = false
             setPadding(dp(8), dp(8), dp(8), dp(24))
         }
-        right.addView(grid, LinearLayout.LayoutParams(-1, 0, 1f))
-        root.addView(right, LinearLayout.LayoutParams(0, -1, 1f))
+        page.addView(grid, LinearLayout.LayoutParams(-1, 0, 1f))
         val back = Backdrop(this)
-        back.addView(root, android.widget.FrameLayout.LayoutParams(-1, -1))
+        back.addView(page, android.widget.FrameLayout.LayoutParams(-1, -1))
         setContentView(back)
         window.decorView.viewTreeObserver.addOnGlobalFocusChangeListener { _, v ->
             (v as? Tile)?.game?.let { back.show(it) }
         }
 
-        item("Continue playing") { showLocal("Continue playing") { Local.recent(this) } }
-        item("Favorites") { showLocal("Favorites") { Local.favorites(this) } }
-        val searchItem = item("Search") { askSearch() }
-
-        val wanted = intent.getIntExtra("pid", -1)
-        val base = Store.base(this)
-        val token = Store.token(this) ?: return finish()
-        io.execute {
-            val list = try { Api.platforms(base, token) } catch (e: Exception) { emptyList() }
-            main.post {
-                if (isFinishing) return@post
-                for (p in list) {
-                    val v = item(p.name) { show(p.name, p.id, "") }
-                    if (p.id == wanted) {
-                        v.requestFocus()
-                        show(p.name, p.id, "")
-                    }
-                }
-            }
+        val pid = intent.getIntExtra("pid", -1)
+        val name = intent.getStringExtra("name").orEmpty()
+        when {
+            intent.getBooleanExtra("search", false) -> askSearch()
+            intent.getBooleanExtra("favorites", false) -> showLocal("Favorites") { Local.favorites(this) }
+            pid >= 0 -> show(name, pid, "")
+            else -> show("All games", null, "")
         }
-        if (intent.getBooleanExtra("search", false)) {
-            searchItem.requestFocus()
-            askSearch()
-        } else if (wanted < 0) {
-            show("All games", null, "")
-        }
-    }
-
-    private fun item(text: String, action: () -> Unit): android.view.View {
-        val v = label(text, 15f).apply {
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(12), dp(8), dp(12), dp(8))
-            tvFocus(1.03f)
-            setOnClickListener { action() }
-        }.margins(b = 2, w = ViewGroup.LayoutParams.MATCH_PARENT)
-        menu.addView(v)
-        return v
     }
 
     private fun askSearch() {
@@ -121,7 +79,8 @@ class GridActivity : AppCompatActivity() {
             .setTitle("Search all systems")
             .setView(field)
             .setPositiveButton("Search") { _, _ -> run(field.text.toString().trim()) }
-            .setNegativeButton("Cancel", null)
+            .setNegativeButton("Cancel") { _, _ -> if (heading.text.isEmpty()) finish() }
+            .setOnCancelListener { if (heading.text.isEmpty()) finish() }
             .create()
         field.setOnEditorActionListener { _, _, _ ->
             run(field.text.toString().trim())
@@ -133,7 +92,7 @@ class GridActivity : AppCompatActivity() {
     }
 
     private fun run(q: String) {
-        if (q.isNotEmpty()) show("Search: $q", null, q)
+        if (q.isNotEmpty()) show("Search: $q", null, q) else if (heading.text.isEmpty()) finish()
     }
 
     private fun show(name: String, pid: Int?, query: String) {
@@ -142,6 +101,7 @@ class GridActivity : AppCompatActivity() {
         platformId = pid
         search = query
         heading.text = name
+        empty.text = ""
         games.clear()
         total = 0
         loading = false
@@ -156,6 +116,7 @@ class GridActivity : AppCompatActivity() {
         games.clear()
         games.addAll(list())
         total = games.size
+        empty.text = if (games.isEmpty()) "No favorites yet. Press Y on a game." else ""
         adapter.notifyDataSetChanged()
     }
 

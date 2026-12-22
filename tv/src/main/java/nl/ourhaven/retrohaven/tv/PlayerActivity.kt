@@ -330,7 +330,19 @@ class PlayerActivity : AppCompatActivity() {
                 clearInterval(window.__retroAudio);
                 var cfg = g.prototype.getRetroArchCfg;
                 g.prototype.getRetroArchCfg = function() {
-                  return cfg.apply(this, arguments).replace('audio_latency = 64', 'audio_latency = 128');
+                  var text = cfg.apply(this, arguments).replace('audio_latency = 64', 'audio_latency = 128');
+                  // PlayStation: een DualShock (met twee sticks) in beide poorten, sommige games eisen die.
+                  try {
+                    if (this.EJS.getCore() === 'pcsx_rearmed') {
+                      var fs = this.FS, dir = '/remaps/PCSX-ReARMed';
+                      try { fs.mkdir('/remaps'); } catch (x) {}
+                      try { fs.mkdir(dir); } catch (x) {}
+                      var pads = 'input_libretro_device_p1 = "517"\n' + 'input_libretro_device_p2 = "517"\n';
+                      fs.writeFile(dir + '/PCSX-ReARMed.rmp', pads);
+                      text += 'input_remapping_directory = "/remaps"\n' + 'auto_remaps_enable = "true"\n' + pads;
+                    }
+                  } catch (x) {}
+                  return text;
                 };
               }, 30);
               var tries = 0;
