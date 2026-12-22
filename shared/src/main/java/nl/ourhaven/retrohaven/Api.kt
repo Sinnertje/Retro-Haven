@@ -46,7 +46,10 @@ object Store {
 }
 
 object Api {
-    fun request(base: String, path: String, token: String?, method: String = "GET", body: String? = null): String {
+    fun request(
+        base: String, path: String, token: String?, method: String = "GET", body: String? = null,
+        contentType: String = "application/json"
+    ): String {
         val c = URL(base.trimEnd('/') + path).openConnection() as HttpURLConnection
         c.requestMethod = method
         c.connectTimeout = 15000
@@ -56,7 +59,7 @@ object Api {
         if (token != null) c.setRequestProperty("Authorization", "Bearer $token")
         if (body != null) {
             c.doOutput = true
-            c.setRequestProperty("Content-Type", "application/json")
+            c.setRequestProperty("Content-Type", contentType)
             c.outputStream.use { it.write(body.toByteArray()) }
         }
         val code = c.responseCode
@@ -262,6 +265,8 @@ object Api {
         for (i in 0 until arr.length()) {
             val o = arr.getJSONObject(i)
             val name = o.optString("name", "").takeIf { it.isNotBlank() && it != "null" } ?: continue
+            // de eigen favorieten staan al onder Favorites
+            if (o.optBoolean("is_favorite") && !o.optBoolean("is_public")) continue
             val count = if (o.has("rom_count")) o.optInt("rom_count", 0) else (o.optJSONArray("rom_ids")?.length() ?: 0)
             var cover: String? = null
             val covers = o.optJSONArray("path_covers_small")
@@ -270,6 +275,47 @@ object Api {
             out.add(GameCollection(o.getInt("id"), name, count, cover))
         }
         return out.sortedBy { it.name.lowercase() }
+    }
+
+    /** Eén game, met net genoeg om hem in een lijst te tonen. */
+    fun game(base: String, token: String, romId: Int): Game {
+        val g = JSONObject(request(base, "/api/roms/$romId", token))
+        val name = listOf("name", "fs_name_no_ext").map { g.optString(it, "") }
+            .firstOrNull { it.isNotBlank() && it != "null" } ?: "?"
+        return Game(romId, name, coverOf(base, g), g.optInt("platform_id", -1))
+    }
+
+    /** Nummer van de ingelogde gebruiker, of -1 als de sleutel dat niet mag vragen. */
+    fun userId(base: String, token: String): Int = try {
+        JSONObject(request(base, "/api/users/me", token)).getInt("id")
+    } catch (e: ApiException) {
+        if (e.code != 403) throw e
+        -1
+    }
+
+    /** De favorieten-verzameling van deze gebruiker in RomM, of null als die er nog niet is. */
+    fun favoriteCollection(base: String, token: String, userId: Int): Int? {
+        val arr = JSONArray(request(base, "/api/collections", token))
+        val mine = (0 until arr.length()).map { arr.getJSONObject(it) }
+            .filter { if (userId >= 0) it.optInt("user_id", -1) == userId else !it.optBoolean("is_public") }
+        val found = mine.firstOrNull { it.optBoolean("is_favorite") }
+            ?: mine.firstOrNull { it.optString("name").lowercase() in listOf("favorites", "favourites") }
+        return found?.getInt("id")
+    }
+
+    fun createFavoriteCollection(base: String, token: String): Int = JSONObject(
+        request(base, "/api/collections?is_favorite=true", token, "POST", "name=Favorites", "application/x-www-form-urlencoded")
+    ).getInt("id")
+
+    fun collectionRomIds(base: String, token: String, id: Int): Set<Int> {
+        val ids = JSONObject(request(base, "/api/collections/$id", token)).getJSONArray("rom_ids")
+        return (0 until ids.length()).map { ids.getInt(it) }.toSet()
+    }
+
+    /** add = true zet games erbij, false haalt ze eraf. */
+    fun changeCollection(base: String, token: String, id: Int, romIds: Collection<Int>, add: Boolean) {
+        val body = JSONObject().put("rom_ids", JSONArray(romIds.toList())).toString()
+        request(base, "/api/collections/$id/roms", token, if (add) "POST" else "DELETE", body)
     }
 
     private fun strList(v: Any?): List<String> = when (v) {

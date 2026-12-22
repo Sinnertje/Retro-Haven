@@ -22,6 +22,7 @@ import nl.ourhaven.retrohaven.Api
 import nl.ourhaven.retrohaven.ApiException
 import nl.ourhaven.retrohaven.Game
 import nl.ourhaven.retrohaven.Img
+import nl.ourhaven.retrohaven.FavSync
 import nl.ourhaven.retrohaven.Local
 import nl.ourhaven.retrohaven.Platform
 import nl.ourhaven.retrohaven.Store
@@ -104,6 +105,7 @@ class HomeActivity : AppCompatActivity() {
         idle.reset()
         systems?.invalidate()
         if (Store.token(this) != null && shown != signature()) build()
+        FavSync.sync(this) { if (!isFinishing && !isDestroyed && shown != signature()) build() }
     }
 
     private fun signature() = Local.recent(this).joinToString { "${it.id}:${it.coverUrl}" } + "|" +

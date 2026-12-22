@@ -629,6 +629,12 @@ class LibraryActivity : AppCompatActivity() {
         refreshSaves()
         Achievements.check(this)
         if (mode == Mode.FAVORITES) showFavorites() else gameAdapter.notifyDataSetChanged()
+        FavSync.sync(this) {
+            if (!isFinishing) {
+                refreshFavs()
+                if (mode == Mode.FAVORITES) showFavorites() else gameAdapter.notifyDataSetChanged()
+            }
+        }
     }
 
     // ---------- hulpjes ----------

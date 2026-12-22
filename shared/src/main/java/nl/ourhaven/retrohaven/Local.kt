@@ -4,7 +4,7 @@ import android.content.Context
 import org.json.JSONArray
 import org.json.JSONObject
 
-/** Favorieten en laatst gespeeld; bewaard op de telefoon zelf. */
+/** Laatst gespeeld staat op het toestel zelf; favorieten ook, maar die lopen gelijk met RomM (zie FavSync). */
 object Local {
     private const val MAX_RECENT = 12
     /** Totaal onthouden; per systeem blijven er MAX_RECENT, zodat het ene systeem het andere niet verdringt. */
@@ -41,17 +41,86 @@ object Local {
 
     /** Zet een game aan of uit de favorieten. Geeft terug of het nu een favoriet is. */
     fun toggleFavorite(c: Context, g: Game): Boolean {
-        val list = read(c, "fav")
-        val i = list.indexOfFirst { it.id == g.id }
-        return if (i >= 0) {
-            list.removeAt(i)
+        val now = synchronized(this) {
+            val list = read(c, "fav")
+            val add = !list.removeAll { it.id == g.id }
+            if (add) list.add(0, g)
             write(c, "fav", list)
-            false
-        } else {
-            list.add(0, g)
-            write(c, "fav", list)
-            true
+            val pending = favPending(c)
+            pending[g.id] = add
+            setFavPending(c, pending)
+            add
         }
+        FavSync.sync(c)
+        return now
+    }
+
+    // ---------- favorieten gelijk houden met de server ----------
+
+    /** Wijzigingen die nog naar de server moeten: game-id -> erbij (true) of eraf (false). */
+    fun favPending(c: Context): MutableMap<Int, Boolean> {
+        val out = LinkedHashMap<Int, Boolean>()
+        try {
+            val o = JSONObject(p(c).getString("fav_pending", "{}") ?: "{}")
+            val keys = o.keys()
+            while (keys.hasNext()) {
+                val k = keys.next()
+                out[k.toInt()] = o.getBoolean(k)
+            }
+        } catch (e: Exception) {
+            // kapotte data: niets te versturen
+        }
+        return out
+    }
+
+    private fun setFavPending(c: Context, m: Map<Int, Boolean>) {
+        val o = JSONObject()
+        for ((k, v) in m) o.put(k.toString(), v)
+        p(c).edit().putString("fav_pending", o.toString()).apply()
+    }
+
+    /** Van welke gebruiker de favorieten op dit toestel zijn (null = nog nooit gelijkgezet). */
+    fun favUser(c: Context): String? = p(c).getString("fav_user", null)
+
+    /**
+     * Onthoudt de gebruiker. Waren de favorieten nog nooit gelijkgezet, dan gaan ze allemaal mee naar de server;
+     * waren ze van iemand anders, dan beginnen we leeg.
+     */
+    fun setFavUser(c: Context, user: String) = synchronized(this) {
+        val old = favUser(c)
+        if (old == null) queueAllFavorites(c)
+        else if (old != user) {
+            write(c, "fav", emptyList())
+            setFavPending(c, emptyMap())
+        }
+        p(c).edit().putString("fav_user", user).apply()
+    }
+
+    /** Zet alle favorieten van dit toestel klaar om (opnieuw) te versturen. */
+    fun queueAllFavorites(c: Context) = synchronized(this) {
+        val pending = favPending(c)
+        for (g in read(c, "fav")) if (g.id !in pending) pending[g.id] = true
+        setFavPending(c, pending)
+    }
+
+    /** Haalt verstuurde wijzigingen uit de wachtrij, behalve wat intussen weer is omgezet. */
+    fun favSent(c: Context, sent: Map<Int, Boolean>) = synchronized(this) {
+        val pending = favPending(c)
+        for ((id, add) in sent) if (pending[id] == add) pending.remove(id)
+        setFavPending(c, pending)
+    }
+
+    /** Neemt de lijst van de server over. Geeft terug of er iets veranderde. */
+    fun mergeFavorites(c: Context, remote: Set<Int>, fetched: List<Game>): Boolean = synchronized(this) {
+        val pending = favPending(c)
+        val old = read(c, "fav")
+        val keep = old.filter { pending[it.id] ?: (it.id in remote) }
+        val have = keep.map { it.id }.toHashSet()
+        val new = fetched.filter { it.id !in have && pending[it.id] != false }
+        val list = new + keep
+        if (list.map { it.id } == old.map { it.id }) return@synchronized false
+        write(c, "fav", list)
+        true
     }
 
     fun recent(c: Context): List<Game> = read(c, "recent").take(MAX_RECENT)
@@ -74,7 +143,7 @@ object Local {
     }
 
     /** Zet een (nieuwe) hoes bij een onthouden game, zonder de volgorde te veranderen. */
-    fun setCover(c: Context, id: Int, url: String) {
+    fun setCover(c: Context, id: Int, url: String) = synchronized(this) {
         for (key in listOf("recent", "fav")) {
             val list = read(c, key)
             if (list.none { it.id == id }) continue
