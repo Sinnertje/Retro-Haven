@@ -1258,6 +1258,7 @@ class LibraryActivity : AppCompatActivity() {
         fun mix(from: Int, to: Int?) = if (to == null) from else blend(to, from, t)
         rootBox.setBackgroundColor(mix(a.color, b?.color))
         systemColor = blend((if (b != null && t > 0.5f) b else a).color, Color.BLACK, 0.7f)
+        continuePage.edge = (if (b != null && t > 0.5f) b else a).bottomSlice()
         // De strook bij de camera zit boven de inhoud en kleurt apart mee.
         // Elke plaat tekent zijn eigen stuk van de strook, op de plek waar hij nu staat.
         val parts = listOfNotNull(a, b).map { EdgeStrip.Part(it.topSlice(), it.topColor, it.left, it.width) }

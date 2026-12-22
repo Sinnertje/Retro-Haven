@@ -2,6 +2,14 @@ package nl.ourhaven.retrohaven
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.graphics.Shader
+import android.graphics.RectF
+import android.graphics.PorterDuffXfermode
+import android.graphics.PorterDuff
+import android.graphics.Paint
+import android.graphics.LinearGradient
+import android.graphics.Canvas
+import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.Typeface
 import android.text.TextUtils
@@ -49,7 +57,32 @@ class ContinuePage(
 ) : LinearLayout(c) {
     private var signature = ""
 
+    /** De onderrand van de systeemplaat; die loopt bovenaan deze pagina zacht over in de effen kleur. */
+    var edge: Bitmap? = null
+        set(value) {
+            if (field === value) return
+            field = value
+            invalidate()
+        }
+
+    private val edgePaint = Paint(Paint.FILTER_BITMAP_FLAG)
+    private val fadePaint = Paint().apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_IN) }
+    private val edgeArea = RectF()
+
+    override fun onDraw(canvas: Canvas) {
+        super.onDraw(canvas)
+        val line = edge ?: return
+        val fade = context.dp(160).toFloat()
+        edgeArea.set(0f, 0f, width.toFloat(), fade)
+        fadePaint.shader = fadePaint.shader ?: LinearGradient(0f, 0f, 0f, fade, Color.BLACK, Color.TRANSPARENT, Shader.TileMode.CLAMP)
+        val layer = canvas.saveLayer(edgeArea, null)
+        canvas.drawBitmap(line, null, edgeArea, edgePaint)
+        canvas.drawRect(edgeArea, fadePaint)
+        canvas.restoreToCount(layer)
+    }
+
     init {
+        setWillNotDraw(false)
         orientation = VERTICAL
         gravity = Gravity.CENTER_HORIZONTAL
         setPadding(0, c.dp(16), 0, c.dp(72))

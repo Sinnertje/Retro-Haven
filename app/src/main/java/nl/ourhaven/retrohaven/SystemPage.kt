@@ -36,20 +36,26 @@ class SystemPage(context: Context) : FrameLayout(context) {
     var onColor: (() -> Unit)? = null
     private var art: Bitmap? = null
     private var slice: Bitmap? = null
+    private var lower: Bitmap? = null
 
     /**
      * De bovenste beeldlijn van de plaat, precies zoals die op het scherm staat. Uitgerekt over de strook
      * bij de camera loopt de plaat daar naadloos door, ook als de kleur van links naar rechts verschilt.
      */
-    fun topSlice(): Bitmap? {
-        slice?.let { return it }
+    fun topSlice(): Bitmap? = slice ?: edgeLine(false)?.also { slice = it }
+
+    /** Hetzelfde voor de onderste beeldlijn, voor de overgang naar Continue playing. */
+    fun bottomSlice(): Bitmap? = lower ?: edgeLine(true)?.also { lower = it }
+
+    private fun edgeLine(bottom: Boolean): Bitmap? {
         val bmp = art ?: return null
         if (width == 0 || height == 0 || picture.scaleType != ImageView.ScaleType.CENTER_CROP) return null
         val scale = maxOf(width.toFloat() / bmp.width, height.toFloat() / bmp.height)
         val w = (width / scale).toInt().coerceIn(1, bmp.width)
         val x = (bmp.width - w) / 2
-        val y = ((bmp.height - height / scale) / 2f).toInt().coerceIn(0, bmp.height - 1)
-        return Bitmap.createBitmap(bmp, x, y, w, 1).also { slice = it }
+        val top = (bmp.height - height / scale) / 2f
+        val y = (if (bottom) top + height / scale - 1 else top).toInt().coerceIn(0, bmp.height - 1)
+        return Bitmap.createBitmap(bmp, x, y, w, 1)
     }
 
     init {
@@ -100,6 +106,7 @@ class SystemPage(context: Context) : FrameLayout(context) {
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
         slice = null
+        lower = null
         post {
             load()
             onColor?.invoke()
@@ -119,6 +126,7 @@ class SystemPage(context: Context) : FrameLayout(context) {
         wanted = url
         art = null
         slice = null
+        lower = null
         Img.bitmap(url, base, token, 1920) { bmp ->
             if (wanted != url || bmp == null) return@bitmap
             // De randen in dezelfde kleur als de plaat.
