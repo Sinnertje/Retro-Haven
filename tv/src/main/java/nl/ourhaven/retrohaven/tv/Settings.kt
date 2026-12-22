@@ -12,6 +12,19 @@ object Settings {
     /** Bij het afsluiten van een game zelf een save state maken. */
     fun autoSave(c: Context): Boolean = p(c).getBoolean("auto_save", true)
 
+    /** Hoe het spelbeeld op het scherm staat. */
+    const val ORIGINAL = 0
+    const val STRETCH = 1
+    const val COLOR = 2
+    const val PICTURE = 3
+    const val COVER = 4
+    const val ARCADE = 5
+    private val SCREENS = arrayOf(
+        "Original", "Stretch to fit", "Border: console color", "Border: console picture",
+        "Border: game cover", "Border: arcade cabinet"
+    )
+    fun screen(c: Context): Int = p(c).getInt("screen", ORIGINAL).coerceIn(0, SCREENS.size - 1)
+
     /** Na hoeveel minuten niets doen de filmpjes beginnen; 0 = uit. */
     fun screensaver(c: Context): Int = p(c).getInt("screensaver", 3)
 
@@ -22,7 +35,8 @@ object Settings {
         val items = arrayOf(
             "Auto save when quitting a game:  " + if (autoSave(a)) "On" else "Off",
             "Screensaver with videos:  " + minutesText(screensaver(a)),
-            "Show systems", "Credits"
+            "Show systems", "Credits",
+            "Screen:  " + SCREENS[screen(a)]
         )
         AlertDialog.Builder(a)
             .setTitle("Settings")
@@ -34,10 +48,22 @@ object Settings {
                     }
                     1 -> screensaverChoice(a, platforms, changed)
                     2 -> systems(a, platforms, changed)
-                    else -> credits(a)
+                    3 -> credits(a)
+                    else -> screenChoice(a, platforms, changed)
                 }
             }
             .setPositiveButton("Close", null)
+            .show()
+    }
+
+    private fun screenChoice(a: Activity, platforms: List<Platform>, changed: () -> Unit) {
+        AlertDialog.Builder(a)
+            .setTitle("Screen while playing")
+            .setSingleChoiceItems(SCREENS, screen(a)) { d, i ->
+                p(a).edit().putInt("screen", i).apply()
+                d.dismiss()
+                show(a, platforms, changed)
+            }
             .show()
     }
 

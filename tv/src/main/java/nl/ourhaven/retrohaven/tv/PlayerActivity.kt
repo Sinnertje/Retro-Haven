@@ -31,6 +31,7 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import nl.ourhaven.retrohaven.Api
 import nl.ourhaven.retrohaven.Game
+import nl.ourhaven.retrohaven.Img
 import nl.ourhaven.retrohaven.Local
 import nl.ourhaven.retrohaven.Play
 import nl.ourhaven.retrohaven.Store
@@ -72,6 +73,8 @@ class PlayerActivity : AppCompatActivity() {
     private var quitting = false
     private var startedAt = 0L
     private var lastState = ""
+    private var screenStyle = Settings.ORIGINAL
+    private var borders: Borders? = null
     /** Grootte van het bestand dat nu binnenkomt (game, emulator of BIOS), 0 als de server die niet noemt. */
     @Volatile
     private var total = 0L
@@ -126,8 +129,13 @@ class PlayerActivity : AppCompatActivity() {
             isFocusable = false
         }
         root.addView(web, FrameLayout.LayoutParams(-1, -1))
+        screenStyle = Settings.screen(this)
+        if (screenStyle >= Settings.COLOR) {
+            borders = Borders(this, screenStyle).also { root.addView(it, FrameLayout.LayoutParams(-1, -1)) }
+        }
         loading = Loading(this, name)
         loading.cover(game?.coverUrl)
+        artwork()
         root.addView(loading, FrameLayout.LayoutParams(-1, -1))
         menu = buildMenu()
         root.addView(menu, FrameLayout.LayoutParams(-1, -1))
@@ -499,6 +507,7 @@ class PlayerActivity : AppCompatActivity() {
                     web.evaluateJavascript(HIDE_TOUCH, null)
                     web.evaluateJavascript(NO_WEB_GAMEPADS, null)
                     applyResume()
+                    if (screenStyle != Settings.ORIGINAL) main.post(fit)
                 } else {
                     if (state != null) showState(state)
                     // Een minuut niets nieuws: toch het scherm van RomM laten zien, met een eventuele foutmelding.
@@ -506,6 +515,64 @@ class PlayerActivity : AppCompatActivity() {
                     main.postDelayed(this, 400)
                 }
             }
+        }
+    }
+
+    /** Plaatjes voor het laadscherm en de randen. */
+    private fun artwork() {
+        game?.coverUrl?.let { url -> Img.bitmap(url.replace("/cover/small.", "/cover/big."), base, token) { borders?.cover = it } }
+        Thread {
+            val info = try { Api.gameInfo(base, token, romId) } catch (e: Exception) { null } ?: return@Thread
+            main.post {
+                if (isFinishing) return@post
+                val color = Tv.accentFor(info.slug)
+                borders?.color = color
+                loading.backdrop(null, color)
+                info.screenshots.firstOrNull()?.let { url ->
+                    Img.bitmap(url, base, token) { if (it != null && !running) loading.backdrop(it, color) }
+                }
+                if (screenStyle == Settings.PICTURE && info.slug.isNotBlank()) {
+                    Img.bitmap("$base/assets/romm/resources/system-art/${info.slug}.jpg", base, token, 1920) { borders?.picture = it }
+                }
+            }
+        }.start()
+    }
+
+    /** Vraagt af en toe de beeldverhouding (die kan in een game wisselen) en past randen of rekken aan. */
+    private val fit: Runnable = object : Runnable {
+        override fun run() {
+            if (isFinishing) return
+            val again = this
+            web.evaluateJavascript(VIDEO_RECT) { reply ->
+                place(reply)
+                main.postDelayed(again, 2000)
+            }
+        }
+    }
+
+    private fun place(reply: String?) {
+        val v = try { org.json.JSONArray(reply ?: "") } catch (e: Exception) { return }
+        val aspect = v.optDouble(0, 0.0).toFloat()
+        val wide = web.width.toFloat()
+        val high = web.height.toFloat()
+        if (aspect.isNaN() || aspect < 0.4f || aspect > 3f || wide <= 0f || high <= 0f) return
+        // Het vak van de emulator op de pagina, en daarbinnen het beeld in de juiste verhouding.
+        val boxW = v.optDouble(3, 1.0).toFloat() * wide
+        val boxH = v.optDouble(4, 1.0).toFloat() * high
+        val cx = v.optDouble(1, 0.0).toFloat() * wide + boxW / 2
+        val cy = v.optDouble(2, 0.0).toFloat() * high + boxH / 2
+        val w = minOf(boxW, boxH * aspect)
+        val h = w / aspect
+        if (w < 1f || h < 1f) return
+        if (screenStyle == Settings.STRETCH) {
+            web.pivotX = cx
+            web.pivotY = cy
+            web.translationX = wide / 2 - cx
+            web.translationY = high / 2 - cy
+            web.scaleX = wide / w
+            web.scaleY = high / h
+        } else {
+            borders?.place(android.graphics.RectF(cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2))
         }
     }
 
@@ -859,6 +926,11 @@ class PlayerActivity : AppCompatActivity() {
 
     private companion object {
         /** De app geeft de knoppen zelf door; anders zou elke druk dubbel tellen. */
+        /** Beeldverhouding van de game plus het vak van de emulator, als delen van de pagina. */
+        const val VIDEO_RECT = "(function(){try{var e=window.EJS_emulator,g=e.gameManager;var a=g.getVideoDimensions('aspect');" +
+            "if(!(a>0.1))a=g.getVideoDimensions('width')/g.getVideoDimensions('height');" +
+            "var r=(e.canvas||document.querySelector('canvas')).getBoundingClientRect(),W=window.innerWidth,H=window.innerHeight;" +
+            "return [a,r.left/W,r.top/H,r.width/W,r.height/H];}catch(x){return null;}})()"
         const val NO_WEB_GAMEPADS = "try{navigator.getGamepads=function(){return [];};}catch(e){}"
 
         /** Draait het spel al, en zo niet: welke laadmelding toont de speler (los van de taal). */
