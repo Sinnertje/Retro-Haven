@@ -22,6 +22,7 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
 import android.widget.LinearLayout
+import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
@@ -50,6 +51,8 @@ class PlayerActivity : AppCompatActivity() {
     private lateinit var menu: View
     private lateinit var controls: Controls
     private var slug = ""
+    private var lastPad: InputDevice? = null
+    private lateinit var favorite: TextView
     private lateinit var diag: Diag
     private var lastReply = 0L
     private lateinit var resume: View
@@ -613,7 +616,8 @@ class PlayerActivity : AppCompatActivity() {
         // De Terug-knop van de afstandsbediening opent het menu; op sommige controllers is Terug de Select-knop.
         val index = if (e.keyCode == KeyEvent.KEYCODE_BACK) {
             if (gamepad) 2 else null
-        } else Pad.map(this, e.device)[e.keyCode]
+        } else Pad.map(this, e.device, Pad.group(slug))[e.keyCode]
+        if (gamepad) lastPad = e.device
         if (index == null) return super.dispatchKeyEvent(e)
         if (!running) {
             // Start het spel niet vanzelf, dan drukt de onderste knop opnieuw op Play.
@@ -732,6 +736,7 @@ class PlayerActivity : AppCompatActivity() {
             hideMenu()
         }
         add("Controls") { showControls() }
+        favorite = add("", false) { toggleFavorite() } as TextView
         add("Quit game") { quit() }
         return FrameLayout(this).apply {
             setBackgroundColor(Color.argb(170, 0, 0, 0))
@@ -741,10 +746,24 @@ class PlayerActivity : AppCompatActivity() {
         }
     }
 
+    private fun favoriteText() {
+        favorite.text = if (Local.isFavorite(this, romId)) "\u2605 Remove from favorites" else "\u2606 Add to favorites"
+    }
+
+    private fun toggleFavorite() {
+        val g = game ?: return
+        Local.toggleFavorite(this, g)
+        favoriteText()
+    }
+
     /** Tekening met wat elke knop doet bij dit systeem. */
     private fun showControls() {
         web.evaluateJavascript("(function(){try{return EJS_emulator.getCore(true);}catch(e){return '';}})()") { r ->
-            controls.set(r?.trim('"').orEmpty(), slug, Pad.COMBOS[Pad.combo(this)].first)
+            // Voor elke plek op de controller: welke knop van het spel zit daar nu.
+            val places = Pad.map(this, lastPad)
+            val now = Pad.map(this, lastPad, Pad.group(slug))
+            val moved = places.mapNotNull { (key, place) -> now[key]?.let { place to it } }.toMap()
+            controls.set(r?.trim('"').orEmpty(), slug, Pad.COMBOS[Pad.combo(this)].first, moved)
             controls.visibility = View.VISIBLE
         }
     }
@@ -752,6 +771,7 @@ class PlayerActivity : AppCompatActivity() {
     private fun showMenu() {
         releaseAll()
         pause(true)
+        favoriteText()
         menu.visibility = View.VISIBLE
         resume.requestFocus()
     }

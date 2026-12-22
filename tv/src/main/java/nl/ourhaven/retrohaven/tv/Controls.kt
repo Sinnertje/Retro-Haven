@@ -25,7 +25,7 @@ class Controls(c: Context) : View(c) {
     private val photo = BitmapFactory.decodeResource(resources, R.drawable.pad_ultimate)
 
     /** system is de naam die de speler zelf gebruikt (getCore(true)), slug die van RomM. */
-    fun set(system: String, slug: String, comboName: String) {
+    fun set(system: String, slug: String, comboName: String, moved: Map<Int, Int>) {
         combo = comboName
         leftStick = "Move"
         rightStick = ""
@@ -64,7 +64,8 @@ class Controls(c: Context) : View(c) {
             else -> "Standard" to mapOf(0 to "B", 8 to "A", 1 to "Y", 9 to "X", 10 to "L", 11 to "R", 12 to "L2", 13 to "R2", select, start)
         }
         title = "Controls  -  $name"
-        keys = map
+        // Plek op de controller naar wat die knop doet, ook als je knoppen hebt verplaatst.
+        keys = moved.mapNotNull { (place, index) -> map[index]?.let { place to it } }.toMap()
         invalidate()
     }
 
