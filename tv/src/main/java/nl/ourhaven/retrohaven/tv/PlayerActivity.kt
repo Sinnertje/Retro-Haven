@@ -925,12 +925,12 @@ class PlayerActivity : AppCompatActivity() {
     }
 
     private companion object {
-        /** De app geeft de knoppen zelf door; anders zou elke druk dubbel tellen. */
         /** Beeldverhouding van de game plus het vak van de emulator, als delen van de pagina. */
         const val VIDEO_RECT = "(function(){try{var e=window.EJS_emulator,g=e.gameManager;var a=g.getVideoDimensions('aspect');" +
             "if(!(a>0.1))a=g.getVideoDimensions('width')/g.getVideoDimensions('height');" +
             "var r=(e.canvas||document.querySelector('canvas')).getBoundingClientRect(),W=window.innerWidth,H=window.innerHeight;" +
             "return [a,r.left/W,r.top/H,r.width/W,r.height/H];}catch(x){return null;}})()"
+        /** De app geeft de knoppen zelf door; anders zou elke druk dubbel tellen. */
         const val NO_WEB_GAMEPADS = "try{navigator.getGamepads=function(){return [];};}catch(e){}"
 
         /** Draait het spel al, en zo niet: welke laadmelding toont de speler (los van de taal). */
