@@ -164,6 +164,8 @@ class LibraryActivity : AppCompatActivity() {
     private val platformAdapter = PlatformAdapter()
     private val pageAdapter = PageAdapter()
     private val picturesAdapter = PicturesAdapter()
+    /** Laat het startscherm van Console Pictures per heel scherm verspringen: plaat of Continue playing. */
+    private val homeSnap = PagerSnapHelper()
     /** De draaimolen met systemen in het thema Console Pictures. */
     private val pager by lazy {
         RecyclerView(this).apply {
@@ -1174,6 +1176,8 @@ class LibraryActivity : AppCompatActivity() {
         tabBar.elevation = 0f
         tabBar.background = if (on) null else GradientDrawable().apply { setColor(C.BG); cornerRadius = dp(20).toFloat() }
         headerBox.setPadding(0, 0, 0, if (on) dp(96) else 0)
+        headerBox.gravity = if (on) Gravity.CENTER_VERTICAL else Gravity.TOP
+        homeSnap.attachToRecyclerView(if (on) recycler else null)
         placeHome()
         if (on) updateHomeColor() else {
             rootBox.setBackgroundColor(C.BG)
@@ -1813,7 +1817,7 @@ class LibraryActivity : AppCompatActivity() {
             (view.parent as? ViewGroup)?.removeView(view)
             view.layoutParams = RecyclerView.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
-                if (viewType == 10) ViewGroup.LayoutParams.MATCH_PARENT else ViewGroup.LayoutParams.WRAP_CONTENT
+                ViewGroup.LayoutParams.MATCH_PARENT
             )
             return object : RecyclerView.ViewHolder(view) {}
         }
