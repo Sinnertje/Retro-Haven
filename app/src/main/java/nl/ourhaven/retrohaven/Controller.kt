@@ -199,10 +199,12 @@ class ControllerView(context: Context, private val onInput: (Int, Int) -> Unit) 
         // Staat de controller bovenaan het scherm, dan komen de schouderknoppen onder onze menuknop.
         val menuRoom = if (top < 50 * resources.displayMetrics.density) 50 * resources.displayMetrics.density else 0f
         val topY = (if (land) h * 0.05f else h * 0.03f) + menuRoom
-        for (el in spec.els) {
-            val key = el.key()
-            val lay = layout[key]
-            val sc = (lay?.get(2) ?: 1f) * all
+        // Eerst alles op de standaardplek en -maat, dan passend maken, dan pas de eigen aanpassingen.
+        class Spot(val el: El, val a: Anchor, var cx: Float, var cy: Float, var r: Float, var w: Float, var h: Float) {
+            val halfW get() = if (el is PillEl) w / 2 else r
+            val halfH get() = if (el is PillEl) h / 2 else r
+        }
+        val spots = spec.els.map { el ->
             val a = if (!mirror) el.anchor else when (el.anchor) {
                 Anchor.L -> Anchor.R
                 Anchor.R -> Anchor.L
@@ -211,8 +213,8 @@ class ControllerView(context: Context, private val onInput: (Int, Int) -> Unit) 
                 Anchor.SEL -> Anchor.STA
                 Anchor.STA -> Anchor.SEL
             }
-            val pw = if (el is PillEl) el.w * u * sc else 0f
-            val ph = if (el is PillEl) el.h * u * sc else 0f
+            val pw = if (el is PillEl) el.w * u else 0f
+            val ph = if (el is PillEl) el.h * u else 0f
             var cx = 0f
             var cy = 0f
             when (a) {
@@ -223,8 +225,35 @@ class ControllerView(context: Context, private val onInput: (Int, Int) -> Unit) 
                 Anchor.SEL -> { cx = if (land) w * 0.14f else w * 0.40f; cy = if (land) h * 0.92f else h * 0.90f }
                 Anchor.STA -> { cx = if (land) w * 0.86f else w * 0.60f; cy = if (land) h * 0.92f else h * 0.90f }
             }
-            cx += el.dx * u
-            cy += el.dy * u
+            val r = u * when (el) {
+                is DpadEl -> el.r
+                is StickEl -> el.r
+                is BtnEl -> el.r
+                is PillEl -> 0f
+            }
+            Spot(el, a, cx + el.dx * u, cy + el.dy * u, r, pw, ph)
+        }
+        fitSides(spots.filter { it.a == Anchor.L }, spots.filter { it.a == Anchor.R }, w, h,
+            { listOf(it.cx - it.halfW, it.cy - it.halfH, it.cx + it.halfW, it.cy + it.halfH) },
+            { spot, k, ox, oy, dx, dy ->
+                spot.cx = ox + (spot.cx - ox) * k + dx
+                spot.cy = oy + (spot.cy - oy) * k + dy
+                spot.r *= k
+            })
+        // Select en Start mogen elkaar niet raken.
+        val sel = spots.firstOrNull { it.a == Anchor.SEL }
+        val sta = spots.firstOrNull { it.a == Anchor.STA }
+        if (sel != null && sta != null) {
+            val short = (sel.w + sta.w) / 2 + m / 2 - (sta.cx - sel.cx)
+            if (short > 0f && sta.cx > sel.cx) { sel.cx -= short / 2; sta.cx += short / 2 }
+        }
+        for (spot in spots) {
+            val el = spot.el
+            val key = el.key()
+            val lay = layout[key]
+            val sc = (lay?.get(2) ?: 1f) * all
+            var cx = spot.cx
+            var cy = spot.cy
             if (lay != null && lay[0] >= 0f && lay[1] >= 0f) {
                 cx = lay[0] * w
                 cy = lay[1] * h
@@ -233,20 +262,63 @@ class ControllerView(context: Context, private val onInput: (Int, Int) -> Unit) 
             item.cx = cx
             item.cy = cy
             item.hidden = lay?.get(3) == 1f
-            when (el) {
-                is DpadEl -> item.r = el.r * u * sc
-                is StickEl -> item.r = el.r * u * sc
-                is BtnEl -> item.r = el.r * u * sc
-                is PillEl -> {
-                    item.w = pw
-                    item.h = ph
-                    item.rect.set(cx - pw / 2, cy - ph / 2, cx + pw / 2, cy + ph / 2)
-                }
+            if (el is PillEl) {
+                item.w = spot.w * sc
+                item.h = spot.h * sc
+                item.rect.set(cx - item.w / 2, cy - item.h / 2, cx + item.w / 2, cy + item.h / 2)
+            } else {
+                item.r = spot.r * sc
             }
             item.fx = cx
             item.fy = cy
             items.add(item)
         }
+    }
+
+    /**
+     * Zorgt dat de linkergroep (kruis/stick) en de rechtergroep (knoppen) binnen beeld vallen en
+     * elkaar niet raken. Is er te weinig breedte of hoogte, dan worden beide groepen even veel kleiner.
+     */
+    private fun <T> fitSides(
+        left: List<T>, right: List<T>, w: Float, h: Float,
+        bounds: (T) -> List<Float>,
+        change: (T, Float, Float, Float, Float, Float) -> Unit
+    ): Float {
+        fun box(g: List<T>): FloatArray? {
+            if (g.isEmpty()) return null
+            val b = g.map(bounds)
+            return floatArrayOf(b.minOf { it[0] }, b.minOf { it[1] }, b.maxOf { it[2] }, b.maxOf { it[3] })
+        }
+        val edge = w * 0.02f
+        val gap = w * 0.02f
+        val lb = box(left)
+        val rb = box(right)
+        val lw = lb?.let { it[2] - it[0] } ?: 0f
+        val rw = rb?.let { it[2] - it[0] } ?: 0f
+        val tall = maxOf(lb?.let { it[3] - it[1] } ?: 0f, rb?.let { it[3] - it[1] } ?: 0f)
+        var k = 1f
+        if (lw + rw > 0f) k = minOf(k, (w - 2 * edge - gap) / (lw + rw))
+        if (tall > 0f) k = minOf(k, h * 0.80f / tall)
+
+        // Elke groep krimpt om zijn eigen midden en schuift daarna binnen beeld.
+        fun apply(g: List<T>, b: FloatArray?, isLeft: Boolean) {
+            if (b == null) return
+            val ox = (b[0] + b[2]) / 2
+            val oy = (b[1] + b[3]) / 2
+            val halfW = (b[2] - b[0]) / 2 * k
+            val halfH = (b[3] - b[1]) / 2 * k
+            var nx = ox.coerceIn(edge + halfW, maxOf(edge + halfW, w - edge - halfW))
+            val ny = oy.coerceIn(edge + halfH, maxOf(edge + halfH, h - edge - halfH))
+            val other = if (isLeft) rw * k else lw * k
+            if (other > 0f) {
+                nx = if (isLeft) minOf(nx, maxOf(edge + halfW, w - edge - other - gap - halfW))
+                else maxOf(nx, minOf(w - edge - halfW, edge + other + gap + halfW))
+            }
+            for (t in g) change(t, k, ox, oy, nx - ox, ny - oy)
+        }
+        apply(left, lb, true)
+        apply(right, rb, false)
+        return k
     }
 
     // ---------- aanraken ----------
