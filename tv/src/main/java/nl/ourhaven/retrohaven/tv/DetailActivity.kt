@@ -7,8 +7,10 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.view.Gravity
+import android.view.ViewGroup
 import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
@@ -36,15 +38,43 @@ class DetailActivity : AppCompatActivity() {
     private var resumed = false
     private var playId = 0
 
+    private var summaryBox: ScrollView? = null
+    private var scrolled = 0f
+
+    /** Wacht even, schuift rustig tot het einde, wacht weer en begint opnieuw. */
+    private val autoScroll = object : Runnable {
+        override fun run() {
+            val box = summaryBox ?: return
+            val end = (box.getChildAt(0)?.height ?: 0) - box.height
+            if (scrolled >= end && end > 0) {
+                scrolled = 0f
+                box.scrollTo(0, 0)
+                main.postDelayed(this, 5000)
+                return
+            }
+            // Ongeveer een regel per 2,5 seconde.
+            if (end > 0) scrolled = minOf(end.toFloat(), scrolled + dp(1) * 0.3f)
+            box.scrollTo(0, scrolled.toInt())
+            main.postDelayed(this, if (end > 0 && scrolled >= end) 5000L else if (end > 0) 40L else 1000L)
+        }
+    }
+
+    private fun startScroll() {
+        main.removeCallbacks(autoScroll)
+        main.postDelayed(autoScroll, 5000)
+    }
+
     override fun onResume() {
         super.onResume()
         resumed = true
         preview?.start()
+        startScroll()
     }
 
     /** Tijdens het spelen mag het filmpje geen geheugen kosten. */
     override fun onPause() {
         resumed = false
+        main.removeCallbacks(autoScroll)
         preview?.stop()
         super.onPause()
     }
@@ -106,11 +136,17 @@ class DetailActivity : AppCompatActivity() {
         })
         val chips = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         col.addView(chips.margins(t = 8))
-        val summary = label("", 13f, Tv.TEXT).apply {
-            maxLines = 2
-            ellipsize = android.text.TextUtils.TruncateAt.END
+        // Drie regels hoog; een langere beschrijving schuift vanzelf langzaam omhoog.
+        val summary = label("", 13f, Tv.TEXT).apply { includeFontPadding = false }
+        val about = ScrollView(this).apply {
+            isVerticalScrollBarEnabled = false
+            overScrollMode = android.view.View.OVER_SCROLL_NEVER
+            isFocusable = false
+            descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
+            addView(summary)
         }
-        col.addView(summary.margins(t = 10, b = 10))
+        col.addView(about.margins(w = -1, h = summary.lineHeight * 3, t = 10, b = 10))
+        summaryBox = about
 
         val buttons = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
