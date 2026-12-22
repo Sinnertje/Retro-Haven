@@ -55,23 +55,30 @@ object Updater {
     }
 
     private fun latest(): Release {
-        val c = URL("https://api.github.com/repos/$REPO/releases/latest").openConnection() as HttpURLConnection
+        val c = URL("https://api.github.com/repos/$REPO/releases?per_page=30").openConnection() as HttpURLConnection
         c.connectTimeout = 15000
         c.readTimeout = 20000
         c.setRequestProperty("Accept", "application/vnd.github+json")
         c.setRequestProperty("User-Agent", "RetroHaven")
         if (c.responseCode != 200) throw Exception("GitHub answered ${c.responseCode}")
-        val o = JSONObject(c.inputStream.bufferedReader().use { it.readText() })
-        val tag = o.getString("tag_name")
-        val n = tag.substringAfterLast('-').toLongOrNull() ?: throw Exception("Unknown release name $tag")
-        val assets = o.getJSONArray("assets")
-        for (i in 0 until assets.length()) {
-            val a = assets.getJSONObject(i)
-            if (a.optString("name").endsWith(".apk")) {
-                return Release(n, a.getString("browser_download_url"), a.optLong("size", 0L))
+        // Niet op GitHubs "latest" vertrouwen: neem uit de lijst de release met het hoogste buildnummer en een APK.
+        val list = org.json.JSONArray(c.inputStream.bufferedReader().use { it.readText() })
+        var best: Release? = null
+        for (j in 0 until list.length()) {
+            val o = list.getJSONObject(j)
+            if (o.optBoolean("draft") || o.optBoolean("prerelease")) continue
+            val n = o.optString("tag_name").substringAfterLast('-').toLongOrNull() ?: continue
+            if (n <= (best?.build ?: -1L)) continue
+            val assets = o.getJSONArray("assets")
+            for (i in 0 until assets.length()) {
+                val a = assets.getJSONObject(i)
+                if (a.optString("name").endsWith(".apk")) {
+                    best = Release(n, a.getString("browser_download_url"), a.optLong("size", 0L))
+                    break
+                }
             }
         }
-        throw Exception("No APK in the latest release")
+        return best ?: throw Exception("No release with an APK found")
     }
 
     private fun mb(bytes: Long) = String.format(java.util.Locale.US, "%.1f MB", bytes / 1048576.0)

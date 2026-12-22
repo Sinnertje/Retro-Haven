@@ -37,6 +37,7 @@ class ControllerView(context: Context, private val onInput: (Int, Int) -> Unit) 
         var fy = 0f
         var ptr = -1
         var hidden = false
+        var spring: android.animation.ValueAnimator? = null
         val rect = RectF()
     }
 
@@ -110,6 +111,7 @@ class ControllerView(context: Context, private val onInput: (Int, Int) -> Unit) 
             onInput(i, 0)
         }
         for (it in items) {
+            it.spring?.cancel()
             it.ptr = -1
             it.knobX = 0f
             it.knobY = 0f
@@ -389,6 +391,8 @@ class ControllerView(context: Context, private val onInput: (Int, Int) -> Unit) 
                 }
             }
         }
+        // Welke sticks zijn nu vastgehouden, zodat we weten welke zojuist zijn losgelaten.
+        val held = items.filter { isStickLike(it) && it.ptr != -1 }
         if (up) {
             for (it in items) it.ptr = -1
         } else if (act == MotionEvent.ACTION_POINTER_UP) {
@@ -402,7 +406,8 @@ class ControllerView(context: Context, private val onInput: (Int, Int) -> Unit) 
             for (it in items) {
                 if (!isStickLike(it)) continue
                 val pi = if (it.ptr == -1) -1 else e.findPointerIndex(it.ptr)
-                if (pi < 0 || pi == skip) { it.knobX = 0f; it.knobY = 0f; it.ptr = if (pi < 0) -1 else it.ptr; continue }
+                if (pi < 0 || pi == skip) { it.ptr = if (pi < 0) -1 else it.ptr; continue }
+                it.spring?.cancel()
                 var vx = (e.getX(pi) - it.fx) / it.r
                 var vy = (e.getY(pi) - it.fy) / it.r
                 val len = hypot(vx, vy)
@@ -462,8 +467,28 @@ class ControllerView(context: Context, private val onInput: (Int, Int) -> Unit) 
                 onInput(i, now[i])
             }
         }
+        for (s in held) if (s.ptr == -1) springBack(s)
         invalidate()
         return true
+    }
+
+    /** Een losgelaten stick veert terug: hij schiet even door het midden en komt dan tot rust. Alleen beeld, de invoer is al gestopt. */
+    private fun springBack(it: Item) {
+        it.spring?.cancel()
+        val x = it.knobX
+        val y = it.knobY
+        if (x == 0f && y == 0f) return
+        it.spring = android.animation.ValueAnimator.ofFloat(1f, 0f).apply {
+            duration = 220
+            interpolator = android.view.animation.OvershootInterpolator(2.5f)
+            addUpdateListener { a ->
+                val v = a.animatedValue as Float
+                it.knobX = x * v
+                it.knobY = y * v
+                invalidate()
+            }
+            start()
+        }
     }
 
     private fun hitEdit(it: Item, x: Float, y: Float): Boolean = when (it.el) {
