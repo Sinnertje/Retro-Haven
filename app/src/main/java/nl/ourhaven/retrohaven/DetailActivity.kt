@@ -42,10 +42,9 @@ class DetailActivity : AppCompatActivity() {
     private lateinit var heart: TextView
     private lateinit var details: LinearLayout
     private lateinit var loading: ProgressBar
-    private lateinit var statusRow: LinearLayout
+    private lateinit var statusBtn: TextView
     private lateinit var optionRow: LinearLayout
     private var options: PlayOptions? = null
-    private val statusChips = ArrayList<TextView>()
     private var accentColor = 0
     private lateinit var bannerBox: FrameLayout
     private lateinit var banner: ImageView
@@ -164,8 +163,9 @@ class DetailActivity : AppCompatActivity() {
             setTextColor(C.PLAY_TEXT)
             gravity = Gravity.CENTER
             background = roundBg(C.PLAY_BG, dp(24).toFloat())
-            setPadding(dp(20), 0, dp(20), 0)
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(48)).apply { marginEnd = dp(10) }
+            setPadding(dp(8), 0, dp(8), 0)
+            maxLines = 1
+            layoutParams = LinearLayout.LayoutParams(0, dp(48), 1f).apply { marginEnd = dp(8) }
             setOnClickListener { start(false) }
             setOnLongClickListener {
                 Toast.makeText(this@DetailActivity, "Game settings: choose the engine, then press Play", Toast.LENGTH_SHORT).show()
@@ -174,15 +174,13 @@ class DetailActivity : AppCompatActivity() {
             }
         }
         loadBtn = TextView(this).apply {
-            text = T.load()
-            textSize = 14f
-            setTypeface(C.BODY, Typeface.BOLD)
-            setTextColor(C.TEXT)
+            text = "💾"
+            contentDescription = T.load()
+            textSize = 20f
             gravity = Gravity.CENTER
             background = roundBg(C.CHIP, dp(24).toFloat()).apply { setStroke(dp(1), C.OUTLINE) }
-            setPadding(dp(16), 0, dp(16), 0)
             visibility = View.GONE
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(48)).apply { marginEnd = dp(10) }
+            layoutParams = LinearLayout.LayoutParams(dp(48), dp(48)).apply { marginEnd = dp(8) }
             setOnClickListener { start(true) }
         }
         heart = TextView(this).apply {
@@ -204,11 +202,18 @@ class DetailActivity : AppCompatActivity() {
             gravity = Gravity.CENTER
             background = roundBg(C.CHIP, dp(24).toFloat()).apply { setStroke(dp(1), C.OUTLINE) }
             visibility = View.GONE
-            layoutParams = LinearLayout.LayoutParams(dp(48), dp(48)).apply { marginStart = dp(10) }
+            layoutParams = LinearLayout.LayoutParams(dp(48), dp(48)).apply { marginStart = dp(8) }
             setOnClickListener { Manual.open(this@DetailActivity, game.id, manualUrl, game.name) }
         }
         buttons.addView(heart)
         buttons.addView(manualBtn)
+        statusBtn = TextView(this).apply {
+            textSize = 20f
+            gravity = Gravity.CENTER
+            layoutParams = LinearLayout.LayoutParams(dp(48), dp(48)).apply { marginStart = dp(8) }
+            setOnClickListener { pickStatus() }
+        }
+        buttons.addView(statusBtn)
         col.addView(buttons)
         updateHeart()
 
@@ -217,28 +222,6 @@ class DetailActivity : AppCompatActivity() {
         col.addView(optionRow)
         loadOptions()
 
-        // ---- status: Backlog / Playing / Finished (tik nog eens om te wissen) ----
-        statusRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(14) }
-        }
-        for ((i, label) in listOf("Backlog", "Playing", "Finished").withIndex()) {
-            val chip = TextView(this).apply {
-                text = label
-                textSize = 13f
-                gravity = Gravity.CENTER
-                setPadding(dp(14), dp(8), dp(14), dp(8))
-                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(8) }
-                setOnClickListener {
-                    val now = Local.statusOf(this@DetailActivity, game.id)
-                    Local.setStatus(this@DetailActivity, game, if (now == i + 1) 0 else i + 1)
-                    updateStatus()
-                }
-            }
-            statusChips.add(chip)
-            statusRow.addView(chip)
-        }
-        col.addView(statusRow)
         updateStatus()
 
         // ---- info ----
@@ -247,7 +230,10 @@ class DetailActivity : AppCompatActivity() {
             indeterminateTintList = ColorStateList.valueOf(C.ORANGE)
             layoutParams = LinearLayout.LayoutParams(dp(26), dp(26)).apply { topMargin = dp(10) }
         }
-        details = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        details = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, dp(14), 0, 0)
+        }
         col.addView(loading)
         col.addView(details)
 
@@ -276,16 +262,25 @@ class DetailActivity : AppCompatActivity() {
         if (::game.isInitialized && ::heart.isInitialized) updateHeart()
     }
 
+    private val statusNames = listOf("Backlog", "Playing", "Finished")
+
+    /** Het ronde knopje toont de status; een gekleurde rand betekent dat er een gekozen is. */
     private fun updateStatus() {
         val cur = Local.statusOf(this, game.id)
         val acc = if (accentColor != 0) accentColor else C.ORANGE
-        val lum = (0.299 * Color.red(acc) + 0.587 * Color.green(acc) + 0.114 * Color.blue(acc)) / 255.0
-        for ((i, chip) in statusChips.withIndex()) {
-            val on = cur == i + 1
-            chip.background = if (on) roundBg(acc, dp(18).toFloat()) else roundBg(C.CHIP, dp(18).toFloat()).apply { setStroke(dp(1), C.OUTLINE) }
-            chip.setTextColor(if (on) (if (lum > 0.6) Color.BLACK else Color.WHITE) else C.TEXT)
-            chip.setTypeface(C.BODY, if (on) Typeface.BOLD else Typeface.NORMAL)
-        }
+        statusBtn.text = when (cur) { 1 -> "⏳"; 2 -> "🎮"; 3 -> "✅"; else -> "🏷" }
+        statusBtn.contentDescription = "Status: " + (statusNames.getOrNull(cur - 1) ?: "none")
+        statusBtn.background = roundBg(C.CHIP, dp(24).toFloat()).apply { setStroke(dp(if (cur == 0) 1 else 2), if (cur == 0) C.OUTLINE else acc) }
+    }
+
+    private fun pickStatus() {
+        val cur = Local.statusOf(this, game.id)
+        Sheet(this, "Status") {
+            for ((i, label) in statusNames.withIndex()) {
+                choice(label, cur == i + 1) { Local.setStatus(this@DetailActivity, game, i + 1); updateStatus() }
+            }
+            choice("No status", cur == 0) { Local.setStatus(this@DetailActivity, game, 0); updateStatus() }
+        }.show()
     }
 
     private fun applyAccent(acc: Int) {
