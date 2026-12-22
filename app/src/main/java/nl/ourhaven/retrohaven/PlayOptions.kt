@@ -21,6 +21,12 @@ object Play {
         p(c).edit().apply { if (core == null) remove("core_$romId") else putString("core_$romId", core) }.apply()
     }
 
+    /** Vaste emulator voor alle games van een systeem (bijvoorbeeld fbneo voor Arcade). */
+    fun systemCore(c: Context, slug: String): String? = p(c).getString("coredef_$slug", null)
+    fun setSystemCore(c: Context, slug: String, core: String?) {
+        p(c).edit().apply { if (core == null) remove("coredef_$slug") else putString("coredef_$slug", core) }.apply()
+    }
+
     /** 0 = automatisch. */
     fun bios(c: Context, romId: Int): Int = p(c).getInt("bios_$romId", 0)
     fun setBios(c: Context, romId: Int, id: Int) {
@@ -64,7 +70,8 @@ object Play {
     /** JavaScript dat de keuzes in de opslag van de RomM-pagina zet; geeft 'changed' als er iets veranderde. */
     fun script(c: Context, romId: Int, o: PlayOptions): String? {
         val values = JSONObject()
-        val core = core(c, romId)?.takeIf { it in o.cores }
+        // Eigen keuze van de game gaat voor, anders de vaste emulator van het systeem.
+        val core = core(c, romId)?.takeIf { it in o.cores } ?: systemCore(c, o.slug)?.takeIf { it in o.cores }
         if (core != null) {
             values.put("player:$romId:core", core)
             values.put("player:${o.slug}:core", core)

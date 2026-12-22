@@ -344,7 +344,8 @@ class DetailActivity : AppCompatActivity() {
         }
         if (o.cores.size > 1) {
             val own = Play.core(this, game.id)?.takeIf { it in o.cores }
-            chip("Emulator: ${own ?: "Auto"}") { pickCore(o) }
+            val def = Play.systemCore(this, o.slug)?.takeIf { it in o.cores }
+            chip("Emulator: ${own ?: def ?: "Auto"}") { pickCore(o) }
         }
         if (o.bios.isNotEmpty()) {
             val own = o.bios.firstOrNull { it.id == Play.bios(this, game.id) }
@@ -355,9 +356,18 @@ class DetailActivity : AppCompatActivity() {
 
     private fun pickCore(o: PlayOptions) {
         val own = Play.core(this, game.id)
+        val def = Play.systemCore(this, o.slug)?.takeIf { it in o.cores }
         Sheet(this, "Emulator") {
-            choice("Auto", own == null || own !in o.cores, "What RomM would choose") { Play.setCore(this@DetailActivity, game.id, null); showOptions() }
+            header("This game")
+            choice("Auto", own == null || own !in o.cores, def?.let { "Follows the system: $it" } ?: "What RomM would choose") {
+                Play.setCore(this@DetailActivity, game.id, null); showOptions()
+            }
             for (core in o.cores) choice(core, own == core) { Play.setCore(this@DetailActivity, game.id, core); showOptions() }
+            header("All games of this system")
+            choice("No fixed emulator", def == null) { Play.setSystemCore(this@DetailActivity, o.slug, null); showOptions() }
+            for (core in o.cores) choice("Always $core", def == core, "Unless a game has its own choice") {
+                Play.setSystemCore(this@DetailActivity, o.slug, core); showOptions()
+            }
         }.show()
     }
 
