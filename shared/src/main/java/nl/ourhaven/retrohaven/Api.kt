@@ -142,13 +142,17 @@ object Api {
     fun games(
         base: String, token: String, platformId: Int?, collectionId: Int?,
         offset: Int, limit: Int, search: String, withChars: Boolean = false,
-        orderBy: String = "name", orderDir: String = "asc"
+        orderBy: String = "name", orderDir: String = "asc",
+        genre: String? = null, yearMin: Int? = null, yearMax: Int? = null
     ): Page {
         val sb = StringBuilder("/api/roms?limit=$limit&offset=$offset&order_by=$orderBy&order_dir=$orderDir")
         if (platformId != null) sb.append("&platform_ids=$platformId&platform_id=$platformId")
         if (collectionId != null) sb.append("&collection_id=$collectionId")
         sb.append("&with_char_index=$withChars&with_filter_values=false&with_rom_id_index=false&with_total=true")
         if (search.isNotBlank()) sb.append("&search_term=").append(java.net.URLEncoder.encode(search, "UTF-8"))
+        if (genre != null) sb.append("&genres=").append(java.net.URLEncoder.encode(genre, "UTF-8"))
+        if (yearMin != null) sb.append("&release_year_min=$yearMin")
+        if (yearMax != null) sb.append("&release_year_max=$yearMax")
         val o = JSONObject(request(base, sb.toString(), token))
         val items = o.getJSONArray("items")
         val out = ArrayList<Game>()
@@ -169,6 +173,13 @@ object Api {
             }
         }
         return Page(out, total, chars)
+    }
+
+    /** De genres die bij de games van een systeem voorkomen. */
+    fun genres(base: String, token: String, platformId: Int): List<String> {
+        val o = JSONObject(request(base, "/api/roms/filter-values?platform_ids=$platformId&platform_id=$platformId", token))
+        val a = o.optJSONArray("genres") ?: return emptyList()
+        return (0 until a.length()).map { a.optString(it) }.filter { it.isNotBlank() }
     }
 
     /** Een stuk van de games van een systeem, alleen die met een filmpje; plus het totaal van het systeem. */

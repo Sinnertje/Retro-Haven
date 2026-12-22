@@ -130,6 +130,10 @@ class LibraryActivity : AppCompatActivity() {
     private val viewShort = arrayOf("Grid 3", "Grid 2", "List")
     private var sortIdx = 0
     private var filterIdx = 0
+    private var genre: String? = null
+    private var years: IntRange? = null
+    private lateinit var genreChip: TextView
+    private lateinit var yearChip: TextView
     private var viewMode = 0
     private var railTab = 0
     private val newGames = mutableListOf<Game>()
@@ -402,11 +406,15 @@ class LibraryActivity : AppCompatActivity() {
         sortChip = optChip { showSortMenu() }
         filterChip = optChip { showFilterMenu() }
         viewChip = optChip { cycleView() }
+        genreChip = optChip { showGenreMenu() }
+        yearChip = optChip { showDecadeMenu() }
         optionsRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             setPadding(dp(12), dp(2), dp(12), dp(8))
             addView(sortChip)
             addView(filterChip)
+            addView(genreChip)
+            addView(yearChip)
             addView(viewChip)
         }
         optionsScroll = android.widget.HorizontalScrollView(this).apply {
@@ -1161,6 +1169,12 @@ class LibraryActivity : AppCompatActivity() {
         filterChip.text = "Show: ${filterShort[filterIdx]}"
         viewChip.text = "View: ${viewShort[viewMode]}"
         filterChip.visibility = if (currentCollection == null) View.VISIBLE else View.GONE
+        genreChip.text = "Genre: ${genre ?: "All"}"
+        yearChip.text = "Year: ${yearText()}"
+        // genre en jaar vraagt de app aan de server, dus niet bij de filters die van de telefoon zelf komen
+        val server = currentCollection == null && filterIdx == 0
+        genreChip.visibility = if (server) View.VISIBLE else View.GONE
+        yearChip.visibility = genreChip.visibility
         optionsScroll.visibility = if (mode == Mode.GAMES) View.VISIBLE else View.GONE
     }
 
@@ -1187,6 +1201,63 @@ class LibraryActivity : AppCompatActivity() {
                 }
             }
         }.show()
+    }
+
+    private fun yearText(): String {
+        val y = years ?: return "All"
+        return if (y.first == y.last) "${y.first}" else if (y.first < 1980) "Before 1980" else "${y.first}s"
+    }
+
+    private fun showGenreMenu() {
+        val p = current ?: return
+        io.execute {
+            val list = try { Api.genres(base, token, p.id) } catch (e: Exception) { null }
+            main.post {
+                if (current?.id != p.id || mode != Mode.GAMES) return@post
+                if (list.isNullOrEmpty()) {
+                    Toast.makeText(this, if (list == null) "Couldn't load the genres" else "No genres known for this system", Toast.LENGTH_SHORT).show()
+                    return@post
+                }
+                Sheet(this, "Genre") {
+                    choice("All", genre == null) { pickGenre(null) }
+                    for (g in list) choice(g, g == genre) { pickGenre(g) }
+                }.show()
+            }
+        }
+    }
+
+    private fun pickGenre(g: String?) {
+        genre = g
+        updateOptions()
+        reloadGames()
+    }
+
+    /** Eerst een periode, dan eventueel één jaar. */
+    private fun showDecadeMenu() {
+        val now = java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)
+        val periods = listOf(1950..1979) + (1980..now step 10).map { it..(it + 9) }
+        Sheet(this, "Year") {
+            choice("All", years == null) { pickYears(null) }
+            for (r in periods) {
+                val name = if (r.first < 1980) "Before 1980" else "${r.first}s"
+                choice(name, years?.let { it.first >= r.first && it.last <= r.last } == true) {
+                    if (r.first < 1980) pickYears(r) else main.postDelayed({ showYearMenu(r.first..minOf(r.last, now)) }, 250)
+                }
+            }
+        }.show()
+    }
+
+    private fun showYearMenu(r: IntRange) {
+        Sheet(this, "${r.first}s") {
+            choice("All of the ${r.first}s", years == (r.first..(r.first + 9))) { pickYears(r.first..(r.first + 9)) }
+            for (y in r) choice("$y", years == (y..y)) { pickYears(y..y) }
+        }.show()
+    }
+
+    private fun pickYears(r: IntRange?) {
+        years = r
+        updateOptions()
+        reloadGames()
     }
 
     private fun cycleView() {
@@ -1279,7 +1350,7 @@ class LibraryActivity : AppCompatActivity() {
         tabBar.elevation = 0f
         tabBar.background = if (on) null else GradientDrawable().apply { setColor(C.BG); cornerRadius = dp(20).toFloat() }
         search.background = roundBg(C.CARD, dp(14).toFloat())
-        for (chip in listOf(sortChip, filterChip, viewChip)) chip.background = roundBg(C.CHIP, dp(16).toFloat())
+        for (chip in listOf(sortChip, filterChip, genreChip, yearChip, viewChip)) chip.background = roundBg(C.CHIP, dp(16).toFloat())
         homeSnap.attachToRecyclerView(if (on) recycler else null)
         placeHome()
         if (on) updateHomeColor() else {
@@ -1569,6 +1640,8 @@ class LibraryActivity : AppCompatActivity() {
         current = p
         currentCollection = null
         filterIdx = 0
+        genre = null
+        years = null
         query = ""
         setSearchText("")
         search.visibility = View.VISIBLE
@@ -1598,7 +1671,7 @@ class LibraryActivity : AppCompatActivity() {
         tabBar.background = GradientDrawable().apply { setColor(blend(color, Color.BLACK, 0.75f)); cornerRadius = dp(20).toFloat() }
         val soft = Color.argb(70, 0, 0, 0)
         search.background = roundBg(soft, dp(14).toFloat())
-        for (chip in listOf(sortChip, filterChip, viewChip)) chip.background = roundBg(soft, dp(16).toFloat())
+        for (chip in listOf(sortChip, filterChip, genreChip, yearChip, viewChip)) chip.background = roundBg(soft, dp(16).toFloat())
     }
 
     private fun canQuery(): Boolean =
@@ -1643,9 +1716,11 @@ class LibraryActivity : AppCompatActivity() {
         val cid = if (mode == Mode.GAMES) currentCollection?.id else null
         val withChars = mode == Mode.GAMES && offset == 0 && q.isEmpty() && sortIdx == 0
         val hide = pid == null && hiddenIds.isNotEmpty()
+        val gr = if (pid != null) genre else null
+        val yr = if (pid != null) years else null
         io.execute {
             try {
-                val page = Api.games(base, token, pid, cid, offset, 60, q, withChars, sortKeys[sortIdx], sortDirs[sortIdx])
+                val page = Api.games(base, token, pid, cid, offset, 60, q, withChars, sortKeys[sortIdx], sortDirs[sortIdx], gr, yr?.first, yr?.last)
                 val raw = page.items
                 val items = if (hide) raw.filter { !hiddenIds.contains(it.platformId) } else raw
                 main.post {
