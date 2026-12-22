@@ -48,6 +48,8 @@ class PlayerActivity : AppCompatActivity() {
     private lateinit var web: WebView
     private lateinit var loading: Loading
     private lateinit var menu: View
+    private lateinit var controls: Controls
+    private var slug = ""
     private lateinit var resume: View
     private val main = Handler(Looper.getMainLooper())
     private var romId = -1
@@ -119,6 +121,8 @@ class PlayerActivity : AppCompatActivity() {
         root.addView(loading, FrameLayout.LayoutParams(-1, -1))
         menu = buildMenu()
         root.addView(menu, FrameLayout.LayoutParams(-1, -1))
+        controls = Controls(this).apply { visibility = View.GONE }
+        root.addView(controls, FrameLayout.LayoutParams(-1, -1))
         setContentView(root)
         WindowCompat.setDecorFitsSystemWindows(window, false)
         WindowInsetsControllerCompat(window, root).hide(WindowInsetsCompat.Type.systemBars())
@@ -237,6 +241,7 @@ class PlayerActivity : AppCompatActivity() {
                     Local.addRecent(this, full)
                     loading.cover(found)
                 }
+                slug = options?.slug?.lowercase().orEmpty()
                 analog = options?.slug?.lowercase() in setOf("n64", "psx", "ps", "psp", "ngc")
                 playScript = script
                 startedAt = System.currentTimeMillis()
@@ -457,6 +462,11 @@ class PlayerActivity : AppCompatActivity() {
     }
 
     override fun dispatchKeyEvent(e: KeyEvent): Boolean {
+        // Bij de controllertekening sluit elke knop hem weer.
+        if (controls.visibility == View.VISIBLE) {
+            if (e.action == KeyEvent.ACTION_UP) controls.visibility = View.GONE
+            return true
+        }
         if (menu.visibility == View.VISIBLE) return super.dispatchKeyEvent(e)
         // Zolang er geen spel draait, gaat Terug altijd terug.
         if (!running && e.keyCode == KeyEvent.KEYCODE_BACK) {
@@ -581,12 +591,21 @@ class PlayerActivity : AppCompatActivity() {
             )
             hideMenu()
         }
+        add("Controls") { showControls() }
         add("Quit game") { quit() }
         return FrameLayout(this).apply {
             setBackgroundColor(Color.argb(170, 0, 0, 0))
             isClickable = true
             visibility = View.GONE
             addView(card, FrameLayout.LayoutParams(dp(300), -2, Gravity.CENTER))
+        }
+    }
+
+    /** Tekening met wat elke knop doet bij dit systeem. */
+    private fun showControls() {
+        web.evaluateJavascript("(function(){try{return EJS_emulator.getCore(true);}catch(e){return '';}})()") { r ->
+            controls.set(r?.trim('"').orEmpty(), slug, Pad.COMBOS[Pad.combo(this)].first)
+            controls.visibility = View.VISIBLE
         }
     }
 
