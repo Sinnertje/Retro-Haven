@@ -1,94 +1,130 @@
 package nl.ourhaven.retrohaven.tv
 
-import android.annotation.SuppressLint
 import android.app.Activity
-import android.os.Handler
-import android.os.Looper
+import android.content.Context
+import android.webkit.CookieManager
+import android.webkit.WebStorage
 import android.webkit.WebView
-import android.webkit.WebViewClient
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
-import nl.ourhaven.retrohaven.Store
-import org.json.JSONObject
+import java.io.File
+import java.io.FileOutputStream
+import java.io.FilterInputStream
+import java.io.InputStream
 
 /**
- * De gedownloade games. De speler bewaart ze in de opslag van de webpagina van RomM (IndexedDB);
- * hier houden we die onder de grens en kun je ze wissen.
+ * De gedownloade games. De app bewaart ze zelf als bestand: de opslag van de speler in de webpagina
+ * bleek grote games op de tv niet te onthouden.
  */
 object Downloads {
     private const val MAX = 2L * 1024 * 1024 * 1024
+    /** Zoveel ruimte blijft altijd vrij op het apparaat. */
+    private const val SPARE = 500L * 1024 * 1024
 
-    /** Draait in de speler zodra het spel loopt: onthoudt dit spel en gooit de oudste weg boven de grens. */
-    fun trimScript(size: Long) = """
-        (async function(max, size) {
-          var e = window.EJS_emulator, s = e && e.storage && e.storage.rom;
-          if (!s || typeof e.config.gameUrl !== 'string') return;
-          var now = e.config.gameUrl.split('/').pop();
-          var reg = {};
-          try { reg = JSON.parse(localStorage.getItem('retroStore')) || {}; } catch (x) {}
-          var keys = (await s.get('?EJS_KEYS!')) || [];
-          var list = {}, used = 0;
-          for (var i = 0; i < keys.length; i++) {
-            var k = keys[i], it = reg[k] || {t: 0, s: 0};
-            if (k === now) { it.t = Date.now(); if (size > 0) it.s = size; }
-            if (!it.s) { var r = await s.get(k); it.s = (r && r.data && r.data.byteLength) || 0; }
-            list[k] = it;
-            used += it.s;
-          }
-          var old = Object.keys(list).sort(function(a, b) { return list[a].t - list[b].t; });
-          var removed = false;
-          for (var j = 0; j < old.length && used > max; j++) {
-            if (old[j] === now) continue;
-            await s.remove(old[j]);
-            used -= list[old[j]].s;
-            delete list[old[j]];
-            removed = true;
-          }
-          localStorage.setItem('retroStore', JSON.stringify(list));
-          if (removed) setTimeout(function() { s.put('?EJS_KEYS!', Object.keys(list)); }, 1500);
-        })($MAX, $size);
-    """.trimIndent()
+    private fun dir(c: Context) = File(c.filesDir, "games").apply { mkdirs() }
 
-    private const val READ = """(function(){
-  var reg = {};
-  try { reg = JSON.parse(localStorage.getItem('retroStore')) || {}; } catch (x) {}
-  var n = 0, used = 0;
-  for (var k in reg) { n++; used += reg[k].s || 0; }
-  return {n: n, used: used};
-})()"""
+    /** Het bestand voor deze download; bij een ander adres (ander bestand) hoort een andere naam. */
+    fun file(c: Context, romId: Int, address: String) = File(dir(c), "${romId}_${Integer.toHexString(address.hashCode())}.rom")
 
-    private const val CLEAR = "indexedDB.deleteDatabase('EmulatorJS-roms');localStorage.removeItem('retroStore');"
+    /** Leest de download door en schrijft hem meteen weg; alleen een complete download blijft bewaard. */
+    fun keep(c: Context, source: InputStream, target: File, size: Long): InputStream {
+        if (size <= 0 || size > MAX || dir(c).usableSpace < size + SPARE) return source
+        val part = File(target.path + "." + System.nanoTime() + ".part")
+        val out = try { FileOutputStream(part) } catch (e: Exception) { return source }
+        return object : FilterInputStream(source) {
+            private var written = 0L
+            private var done = false
 
-    /** Venster met wat er in gebruik is. */
-    @SuppressLint("SetJavaScriptEnabled")
-    fun show(a: Activity) {
-        // Een onzichtbare pagina op het adres van RomM, om bij dezelfde opslag te kunnen.
-        val web = WebView(a)
-        web.settings.javaScriptEnabled = true
-        web.settings.domStorageEnabled = true
-        web.webViewClient = object : WebViewClient() {
-            override fun onPageFinished(view: WebView, url: String?) {
-                view.evaluateJavascript(READ) { r ->
-                    if (a.isFinishing) return@evaluateJavascript
-                    val o = try { JSONObject(r ?: "") } catch (e: Exception) { JSONObject() }
-                    val mb = o.optLong("used") / 1048576
-                    AlertDialog.Builder(a)
-                        .setTitle("Downloaded games")
-                        .setMessage(
-                            "${o.optInt("n")} files, $mb MB of ${MAX / 1048576} MB.\n\n" +
-                                "When it's full, the game you haven't played for the longest time is removed. Save states stay on the server."
-                        )
-                        .setPositiveButton("Close", null)
-                        .setNegativeButton("Delete all") { _, _ ->
-                            view.evaluateJavascript(CLEAR, null)
-                            Toast.makeText(a, "Downloads deleted", Toast.LENGTH_SHORT).show()
-                        }
-                        // De pagina pas opruimen als het wissen de kans heeft gehad.
-                        .setOnDismissListener { Handler(Looper.getMainLooper()).postDelayed({ view.destroy() }, 2000) }
-                        .show()
+            override fun read(): Int {
+                val one = ByteArray(1)
+                val n = read(one, 0, 1)
+                return if (n <= 0) -1 else one[0].toInt() and 0xff
+            }
+
+            override fun read(b: ByteArray, off: Int, len: Int): Int {
+                val n = super.read(b, off, len)
+                if (n > 0 && !done) {
+                    try {
+                        out.write(b, off, n)
+                        written += n
+                    } catch (e: Exception) {
+                        finish()
+                    }
                 }
+                if (n < 0 || written >= size) finish()
+                return n
+            }
+
+            override fun skip(n: Long): Long = 0L
+
+            override fun markSupported() = false
+
+            override fun close() {
+                finish()
+                super.close()
+            }
+
+            @Synchronized
+            private fun finish() {
+                if (done) return
+                done = true
+                try { out.close() } catch (e: Exception) {}
+                if (written == size && part.renameTo(target)) trim(c, target) else part.delete()
             }
         }
-        web.loadDataWithBaseURL(Store.base(a).trimEnd('/') + "/", "<html><body></body></html>", "text/html", "utf-8", null)
+    }
+
+    /** Boven de grens gaat de game die het langst niet gespeeld is weg. */
+    private fun trim(c: Context, now: File) {
+        val all = dir(c).listFiles { f -> f.name.endsWith(".rom") } ?: return
+        var used = all.sumOf { it.length() }
+        for (f in all.sortedBy { it.lastModified() }) {
+            if (used <= MAX) break
+            if (f == now) continue
+            val size = f.length()
+            if (f.delete()) used -= size
+        }
+    }
+
+    /** Venster met wat er in gebruik is. */
+    fun show(a: Activity) {
+        val files = dir(a).listFiles { f -> f.name.endsWith(".rom") } ?: emptyArray()
+        val mb = files.sumOf { it.length() } / 1048576
+        AlertDialog.Builder(a)
+            .setTitle("Downloaded games")
+            .setMessage(
+                "${files.size} games, $mb MB of ${MAX / 1048576} MB.\n\n" +
+                    "When it's full, the game you haven't played for the longest time is removed. Save states stay on the server.\n\n" +
+                    "Game not starting anymore? Use Reset player."
+            )
+            .setPositiveButton("Close", null)
+            .setNegativeButton("Delete games") { _, _ ->
+                dir(a).deleteRecursively()
+                Toast.makeText(a, "Downloads deleted", Toast.LENGTH_SHORT).show()
+            }
+            .setNeutralButton("Reset player") { _, _ -> confirmReset(a) }
+            .show()
+    }
+
+    /** Wist alles wat de speler zelf bewaart. Koppeling, favorieten en speeltijd staan in de app en blijven. */
+    private fun confirmReset(a: Activity) {
+        AlertDialog.Builder(a)
+            .setTitle("Reset player?")
+            .setMessage(
+                "Removes downloaded games, emulator settings and saves that are only on this TV. " +
+                    "Pairing, favorites and play time stay. Saves on the server stay."
+            )
+            .setPositiveButton("Cancel", null)
+            .setNegativeButton("Reset") { _, _ ->
+                WebStorage.getInstance().deleteAllData()
+                CookieManager.getInstance().removeAllCookies(null)
+                WebView(a).apply {
+                    clearCache(true)
+                    destroy()
+                }
+                dir(a).deleteRecursively()
+                Toast.makeText(a, "Player is reset", Toast.LENGTH_SHORT).show()
+            }
+            .show()
     }
 }

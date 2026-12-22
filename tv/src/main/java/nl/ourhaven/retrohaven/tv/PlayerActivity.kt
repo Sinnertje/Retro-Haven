@@ -70,7 +70,7 @@ class PlayerActivity : AppCompatActivity() {
     /** Grootte van het bestand dat nu binnenkomt (game, emulator of BIOS), 0 als de server die niet noemt. */
     @Volatile
     private var total = 0L
-    /** Grootte van de game als die nu gedownload is, 0 als hij al op het apparaat stond. */
+    /** Grootte van de game. */
     @Volatile
     private var romSize = 0L
     private var tickStart = 0L
@@ -194,6 +194,17 @@ class PlayerActivity : AppCompatActivity() {
                 val wanted = resumeUrl
                 if (wanted != null && System.currentTimeMillis() < resumeUntil &&
                     Regex("/api/states/\\d+/content").matches(u.path ?: "")) u = android.net.Uri.parse(wanted)
+                // Staat de game al op het apparaat, dan komt hij uit dat bestand.
+                val isGame = (u.path ?: "").startsWith("/api/roms/$romId/content/")
+                val saved = if (isGame) Downloads.file(this@PlayerActivity, romId, u.toString()) else null
+                if (saved != null && saved.isFile && sameAsServer(u.toString(), saved.length())) {
+                    saved.setLastModified(System.currentTimeMillis())
+                    total = saved.length()
+                    romSize = saved.length()
+                    diag.add("APP: game from this device, ${saved.length()} bytes")
+                    val headers = hashMapOf("Content-Length" to saved.length().toString())
+                    return WebResourceResponse("application/octet-stream", null, 200, "OK", headers, saved.inputStream())
+                }
                 return try {
                     val c = URL(u.toString()).openConnection() as HttpURLConnection
                     c.connectTimeout = 15000
@@ -222,12 +233,13 @@ class PlayerActivity : AppCompatActivity() {
                         rom.put("user_states", org.json.JSONArray())
                         stream = rom.toString().toByteArray(Charsets.UTF_8).inputStream()
                     }
+                    if (saved != null && code == 200) stream = Downloads.keep(this@PlayerActivity, stream, saved, c.contentLengthLong)
                     val ct = c.contentType ?: "application/octet-stream"
                     val enc = Regex("charset=([^;]+)", RegexOption.IGNORE_CASE).find(ct)?.groupValues?.get(1)?.trim()
                     val skip = setOf("content-type", "content-encoding", "transfer-encoding", "set-cookie") +
                         if (fresh && path == "/api/roms/$romId") setOf("content-length", "etag") else emptySet()
                     val headers = HashMap<String, String>()
-                    // De speler bewaart een game alleen op het apparaat als hij de grootte (Content-Length) ziet.
+                    // Content-Length blijft staan: daarmee kan de speler de voortgang tonen.
                     for ((k, v) in c.headerFields) {
                         if (k == null || v == null || k.lowercase() in skip) continue
                         headers[k] = v.joinToString(",")
@@ -291,6 +303,20 @@ class PlayerActivity : AppCompatActivity() {
             Local.addRecent(this, it)
             if (Local.statusOf(this, romId) == 0) Local.setStatus(this, it, 2)
         }
+    }
+
+    /** Klopt het bewaarde bestand nog met dat op de server? Zonder antwoord gebruiken we het bestand. */
+    private fun sameAsServer(address: String, size: Long): Boolean = try {
+        val c = URL(address).openConnection() as HttpURLConnection
+        c.requestMethod = "HEAD"
+        c.connectTimeout = 10000
+        c.readTimeout = 10000
+        c.setRequestProperty("Authorization", "Bearer $token")
+        c.setRequestProperty("Accept-Encoding", "identity")
+        val server = if (c.responseCode == 200) c.contentLengthLong else -1L
+        server <= 0 || server == size
+    } catch (e: Exception) {
+        true
     }
 
     /** Begint altijd zonder cookies van een vorig spel; de app logt in met zijn eigen sleutel. */
@@ -365,6 +391,8 @@ class PlayerActivity : AppCompatActivity() {
             """
             (function() {
               if (window.__retroAutoPlay) clearInterval(window.__retroAutoPlay);
+              // De app bewaart de games zelf; de speler hoeft dat niet ook nog te doen.
+              Object.defineProperty(window, 'EJS_CacheLimit', { configurable: true, get: function() { return 0; }, set: function() {} });
               // Alles wat de speler en de emulator melden doorgeven aan de app.
               if (!window.__retroLog) {
                 window.__retroLog = true;
@@ -447,7 +475,6 @@ class PlayerActivity : AppCompatActivity() {
                     web.evaluateJavascript(HIDE_TOUCH, null)
                     web.evaluateJavascript(NO_WEB_GAMEPADS, null)
                     applyResume()
-                    main.postDelayed({ web.evaluateJavascript(Downloads.trimScript(romSize), null) }, 5000)
                 } else {
                     if (state != null) showState(state)
                     // Een minuut niets nieuws: toch het scherm van RomM laten zien, met een eventuele foutmelding.
