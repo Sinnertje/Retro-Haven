@@ -49,6 +49,15 @@ class DetailActivity : AppCompatActivity() {
     private lateinit var bannerBox: FrameLayout
     private lateinit var banner: ImageView
 
+    // Console Pictures: kleur van het systeem en een groot filmpje bovenaan.
+    private lateinit var rootView: FrameLayout
+    private lateinit var media: FrameLayout
+    private lateinit var chipRow: LinearLayout
+    private var preview: Preview? = null
+    private var resumed = false
+    private val chipColor get() = if (C.PICTURES) Color.argb(60, 0, 0, 0) else C.CHIP
+    private val outline get() = if (C.PICTURES) Color.argb(150, 255, 255, 255) else C.OUTLINE
+
     override fun onCreate(savedInstanceState: Bundle?) {
         Themes.apply(this)
         super.onCreate(savedInstanceState)
@@ -74,6 +83,8 @@ class DetailActivity : AppCompatActivity() {
         bg.coverEffects(false)
         Img.load(bg, game.coverUrl, base, token)
         root.addView(bg, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        rootView = root
+        if (C.PICTURES) bg.visibility = View.GONE
 
         val col = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -104,7 +115,13 @@ class DetailActivity : AppCompatActivity() {
             setOnClickListener { finish() }
         })
 
-        col.addView(View(this), LinearLayout.LayoutParams(1, dp(70)))
+        media = FrameLayout(this).apply { visibility = View.GONE }
+        if (C.PICTURES) {
+            val height = (resources.displayMetrics.widthPixels - dp(32)) * 3 / 4
+            col.addView(media, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, height).apply { bottomMargin = dp(16) })
+        } else {
+            col.addView(View(this), LinearLayout.LayoutParams(1, dp(70)))
+        }
 
         // ---- hoes + titel ----
         val head = LinearLayout(this).apply {
@@ -115,7 +132,7 @@ class DetailActivity : AppCompatActivity() {
             scaleType = ImageView.ScaleType.CENTER_CROP
             background = roundBg(C.CARD, dp(14).toFloat())
             roundClip(dp(14).toFloat())
-            layoutParams = LinearLayout.LayoutParams(dp(120), dp(162)).apply { marginEnd = dp(16) }
+            layoutParams = LinearLayout.LayoutParams(dp(if (C.PICTURES) 90 else 120), dp(if (C.PICTURES) 122 else 162)).apply { marginEnd = dp(16) }
             transitionName = "cover"
         }
         cover.coverEffects()
@@ -143,6 +160,11 @@ class DetailActivity : AppCompatActivity() {
             visibility = View.GONE
         }
         titleCol.addView(ratingLine)
+        chipRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, dp(10), 0, 0)
+        }
+        titleCol.addView(chipRow)
         head.addView(cover)
         head.addView(titleCol)
         col.addView(head)
@@ -178,7 +200,7 @@ class DetailActivity : AppCompatActivity() {
             contentDescription = T.load()
             textSize = 20f
             gravity = Gravity.CENTER
-            background = roundBg(C.CHIP, dp(24).toFloat()).apply { setStroke(dp(1), C.OUTLINE) }
+            background = roundBg(chipColor, dp(24).toFloat()).apply { setStroke(dp(1), outline) }
             visibility = View.GONE
             layoutParams = LinearLayout.LayoutParams(dp(48), dp(48)).apply { marginEnd = dp(8) }
             setOnClickListener { showResume() }
@@ -187,20 +209,29 @@ class DetailActivity : AppCompatActivity() {
             textSize = 22f
             gravity = Gravity.CENTER
             setTextColor(C.YELLOW)
-            background = roundBg(C.CHIP, dp(24).toFloat()).apply { setStroke(dp(1), C.OUTLINE) }
+            background = roundBg(chipColor, dp(24).toFloat()).apply { setStroke(dp(1), outline) }
             layoutParams = LinearLayout.LayoutParams(dp(48), dp(48))
             setOnClickListener {
                 Local.toggleFavorite(this@DetailActivity, game)
                 updateHeart()
             }
         }
-        buttons.addView(playBtn)
+        // In Console Pictures is Play een brede witte knop op een eigen rij.
+        if (C.PICTURES) {
+            playBtn.background = roundBg(Color.WHITE, dp(28).toFloat())
+            playBtn.setTextColor(Color.BLACK)
+            playBtn.textSize = 19f
+            col.addView(playBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(56)).apply { topMargin = dp(18) })
+            buttons.setPadding(0, dp(10), 0, dp(12))
+        } else {
+            buttons.addView(playBtn)
+        }
         buttons.addView(loadBtn)
         manualBtn = TextView(this).apply {
             text = "📖"
             textSize = 20f
             gravity = Gravity.CENTER
-            background = roundBg(C.CHIP, dp(24).toFloat()).apply { setStroke(dp(1), C.OUTLINE) }
+            background = roundBg(chipColor, dp(24).toFloat()).apply { setStroke(dp(1), outline) }
             visibility = View.GONE
             layoutParams = LinearLayout.LayoutParams(dp(48), dp(48)).apply { marginStart = dp(8) }
             setOnClickListener { Manual.open(this@DetailActivity, game.id, manualUrl, game.name) }
@@ -215,6 +246,12 @@ class DetailActivity : AppCompatActivity() {
         }
         buttons.addView(statusBtn)
         col.addView(buttons)
+        if (C.PICTURES) {
+            // De kleine knoppen verdelen de breedte.
+            for (i in 0 until buttons.childCount) {
+                buttons.getChildAt(i).layoutParams = LinearLayout.LayoutParams(0, dp(48), 1f).apply { marginStart = if (i == 0) 0 else dp(8) }
+            }
+        }
         updateHeart()
 
         // ---- emulator en BIOS (zoals Settings in RomM) ----
@@ -248,17 +285,81 @@ class DetailActivity : AppCompatActivity() {
         setContentView(root)
 
         // kleur uit het hoesje voor knoppen en titel (niet in de retro-thema's, die houden hun eigen kleuren)
-        if (!C.PIXEL && !C.GB && !C.FANTASY) {
+        if (!C.PIXEL && !C.GB && !C.FANTASY && !C.PICTURES) {
             Img.bitmap(game.coverUrl, base, token) { b ->
                 if (b != null && !isFinishing) applyAccent(Img.accentOf(b, C.ORANGE))
             }
         }
 
+        if (C.PICTURES) {
+            titleView.setTextColor(Color.WHITE)
+            metaLine.setTextColor(Color.argb(210, 255, 255, 255))
+            paint(Color.rgb(48, 44, 72))
+        }
+
         load()
+    }
+
+    /** Hele scherm, ook de strook bij de camera, in een verloop van de systeemkleur. */
+    private fun paint(color: Int) {
+        fun shade(f: Float) = Color.rgb((Color.red(color) * f).toInt(), (Color.green(color) * f).toInt(), (Color.blue(color) * f).toInt())
+        rootView.background = android.graphics.drawable.GradientDrawable(
+            android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(shade(0.75f), shade(0.25f))
+        )
+        findViewById<View>(android.R.id.content).setBackgroundColor(shade(0.75f))
+        window.navigationBarColor = shade(0.25f)
+    }
+
+    /** Kleur van het systeem, chips en het grote filmpje (of de eerste screenshot). */
+    private fun showPictures(info: GameInfo) {
+        if (info.slug.isNotBlank()) {
+            paint(accentFor(info.slug))
+            Img.bitmap("$base/assets/romm/resources/system-art/phone/${info.slug}.jpg", base, token) { bmp ->
+                if (bmp != null && !isFinishing) paint(bmp.getPixel(2, bmp.height / 2))
+            }
+        }
+        metaLine.text = info.platform
+        ratingLine.visibility = View.GONE
+        chipRow.removeAllViews()
+        for (text in listOf(info.year, info.rating.removeSuffix(" / 5"))) {
+            if (text.isBlank()) continue
+            chipRow.addView(TextView(this).apply {
+                this.text = text
+                textSize = 13f
+                setTypeface(C.BODY, Typeface.BOLD)
+                setTextColor(Color.WHITE)
+                background = roundBg(Color.argb(70, 0, 0, 0), dp(14).toFloat())
+                setPadding(dp(12), dp(5), dp(12), dp(5))
+            }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(8) })
+        }
+        val first = info.screenshots.firstOrNull()
+        val big: View = when {
+            info.video.isNotBlank() -> Preview(this, info.video, base, token, first).also {
+                preview = it
+                if (resumed) it.start()
+            }
+            first != null -> ImageView(this).apply {
+                scaleType = ImageView.ScaleType.CENTER_CROP
+                roundClip(dp(10).toFloat())
+                Img.load(this, first, base, token)
+            }
+            else -> return
+        }
+        media.addView(big, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        media.visibility = View.VISIBLE
+    }
+
+    /** Tijdens het spelen mag het filmpje geen geheugen kosten. */
+    override fun onPause() {
+        resumed = false
+        preview?.stop()
+        super.onPause()
     }
 
     override fun onResume() {
         super.onResume()
+        resumed = true
+        preview?.start()
         if (::game.isInitialized && ::heart.isInitialized) updateHeart()
     }
 
@@ -270,7 +371,7 @@ class DetailActivity : AppCompatActivity() {
         val acc = if (accentColor != 0) accentColor else C.ORANGE
         statusBtn.text = when (cur) { 1 -> "⏳"; 2 -> "🎮"; 3 -> "✅"; else -> "🏷" }
         statusBtn.contentDescription = "Status: " + (statusNames.getOrNull(cur - 1) ?: "none")
-        statusBtn.background = roundBg(C.CHIP, dp(24).toFloat()).apply { setStroke(dp(if (cur == 0) 1 else 2), if (cur == 0) C.OUTLINE else acc) }
+        statusBtn.background = roundBg(chipColor, dp(24).toFloat()).apply { setStroke(dp(if (cur == 0) 1 else 2), if (cur == 0) outline else acc) }
     }
 
     private fun pickStatus() {
@@ -331,7 +432,7 @@ class DetailActivity : AppCompatActivity() {
                 ellipsize = android.text.TextUtils.TruncateAt.MIDDLE
                 gravity = Gravity.CENTER
                 setTextColor(C.TEXT)
-                background = roundBg(C.CHIP, dp(18).toFloat()).apply { setStroke(dp(1), C.OUTLINE) }
+                background = roundBg(chipColor, dp(18).toFloat()).apply { setStroke(dp(1), outline) }
                 setPadding(dp(12), dp(8), dp(12), dp(8))
                 layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(8) }
                 setOnClickListener { action() }
@@ -398,10 +499,11 @@ class DetailActivity : AppCompatActivity() {
                     ratingLine.text = info.rating
                     ratingLine.visibility = View.VISIBLE
                 }
+                if (C.PICTURES) showPictures(info)
                 if (info.screenshots.isNotEmpty()) {
-                    Img.load(banner, info.screenshots.first(), base, token)
+                    if (!C.PICTURES) Img.load(banner, info.screenshots.first(), base, token)
                     bannerBox.alpha = 0f
-                    bannerBox.visibility = View.VISIBLE
+                    if (!C.PICTURES) bannerBox.visibility = View.VISIBLE
                     bannerBox.animate().alpha(1f).setDuration(400).start()
                     val strip = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
                     for (u in info.screenshots) {
@@ -446,7 +548,7 @@ class DetailActivity : AppCompatActivity() {
                         setTypeface(C.BODY, Typeface.BOLD)
                         setTextColor(C.TEXT)
                         gravity = Gravity.CENTER
-                        background = roundBg(C.CHIP, dp(22).toFloat()).apply { setStroke(dp(1), C.OUTLINE) }
+                        background = roundBg(chipColor, dp(22).toFloat()).apply { setStroke(dp(1), outline) }
                         layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(44)).apply { topMargin = dp(12) }
                         setOnClickListener { showSaves() }
                     })

@@ -1,4 +1,4 @@
-package nl.ourhaven.retrohaven.tv
+package nl.ourhaven.retrohaven
 
 import android.content.Context
 import android.graphics.Matrix
@@ -12,7 +12,6 @@ import android.view.View
 import android.view.ViewOutlineProvider
 import android.widget.FrameLayout
 import android.widget.ImageView
-import nl.ourhaven.retrohaven.Img
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
@@ -35,7 +34,10 @@ class Preview(c: Context, private val url: String, private val base: String, pri
     private val begin = Runnable { load() }
 
     init {
-        background = c.box(Tv.CARD)
+        background = android.graphics.drawable.GradientDrawable().apply {
+            setColor(android.graphics.Color.parseColor("#15122A"))
+            cornerRadius = c.dp(10).toFloat()
+        }
         outlineProvider = ViewOutlineProvider.BACKGROUND
         clipToOutline = true
         val image = ImageView(c).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
