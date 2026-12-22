@@ -712,7 +712,8 @@ class PlayerActivity : AppCompatActivity() {
         const val LOAD_STATE = """(function(){
   var e = window.EJS_emulator;
   if (!e) return {};
-  if (e.started) return {started: true};
+  // textElem wordt pas leeggemaakt nadat de game gestart is; soms komt 'started' daarna niet meer.
+  if (e.started || e.textElem === null) return {started: true};
   var t = e.textElem ? (e.textElem.innerText || '') : '';
   if (e.failedToStart) return {error: t || 'The emulator failed to start.'};
   var keys = ['Download Game Core','Decompress Game Core','Download Game BIOS','Decompress Game BIOS','Download Game Data','Decompress Game Data','Download Game State','Download Game Patch','Decompress Game Patch','Download Game Parent','Decompress Game Parent'];
