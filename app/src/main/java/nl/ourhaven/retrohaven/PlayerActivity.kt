@@ -700,12 +700,18 @@ class PlayerActivity : AppCompatActivity() {
     // ---------- pauzemenu ----------
 
     private fun buildPause(): View {
-        val card = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
+        val card = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        // scrollbaar: liggend past niet alle knoppen op het scherm
+        val box = android.widget.ScrollView(this).apply {
             background = roundBg(Color.argb(215, Color.red(C.CARD), Color.green(C.CARD), Color.blue(C.CARD)), dp(22).toFloat())
                 .apply { setStroke(dp(1), Color.argb(70, 255, 255, 255)) }
             setPadding(dp(20), dp(18), dp(20), dp(14))
+            isVerticalScrollBarEnabled = true
+            isScrollbarFadingEnabled = false
+            scrollBarStyle = View.SCROLLBARS_OUTSIDE_OVERLAY
             layoutParams = FrameLayout.LayoutParams(dp(290), ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER)
+                .apply { topMargin = dp(10); bottomMargin = dp(10) }
+            addView(card)
         }
         card.addView(TextView(this).apply {
             text = "Paused"
@@ -739,7 +745,7 @@ class PlayerActivity : AppCompatActivity() {
             setBackgroundColor(Color.argb(if (Build.VERSION.SDK_INT >= 31) 90 else 200, 0, 0, 0))
             isClickable = true
             visibility = View.GONE
-            addView(card)
+            addView(box)
         }
     }
 
