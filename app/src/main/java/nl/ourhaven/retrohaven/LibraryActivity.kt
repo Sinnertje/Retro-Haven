@@ -1320,6 +1320,9 @@ class LibraryActivity : AppCompatActivity() {
         // Veeg je omhoog naar Continue playing, dan wordt de strook effen in de kleur van die pagina.
         val up = (recycler.computeVerticalScrollOffset() / dp(80).toFloat()).coerceIn(0f, 1f)
         val below = mix(a.color, b?.color)
+        // Helemaal boven (Continue playing vult het scherm) is de overgang weg.
+        val covered = if (recycler.height == 0) 0f else (recycler.computeVerticalScrollOffset() / recycler.height.toFloat()).coerceIn(0f, 1f)
+        continuePage.edgeStrength = ((1f - covered) * 255).toInt()
         val flat = Color.argb((up * 255).toInt(), Color.red(below), Color.green(below), Color.blue(below))
         windowStrip.show(parts, flat)
         contentStrip.show(parts, flat)

@@ -65,6 +65,14 @@ class ContinuePage(
             invalidate()
         }
 
+    /** Hoe sterk de overgang is: alleen tijdens het vegen, op de pagina zelf is alles effen. */
+    var edgeStrength = 0
+        set(value) {
+            if (field == value) return
+            field = value
+            invalidate()
+        }
+
     private val edgePaint = Paint(Paint.FILTER_BITMAP_FLAG)
     private val fadePaint = Paint().apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_IN) }
     private val edgeArea = RectF()
@@ -72,6 +80,8 @@ class ContinuePage(
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
         val line = edge ?: return
+        if (edgeStrength <= 0) return
+        edgePaint.alpha = edgeStrength
         val fade = context.dp(160).toFloat()
         edgeArea.set(0f, 0f, width.toFloat(), fade)
         fadePaint.shader = fadePaint.shader ?: LinearGradient(0f, 0f, 0f, fade, Color.BLACK, Color.TRANSPARENT, Shader.TileMode.CLAMP)
