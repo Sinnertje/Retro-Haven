@@ -4,7 +4,7 @@ import android.content.Context
 import org.json.JSONArray
 import org.json.JSONObject
 
-/** Laatst gespeeld staat op het toestel zelf; favorieten ook, maar die lopen gelijk met RomM (zie FavSync). */
+/** Favorieten en laatst gespeeld staan op het toestel en lopen gelijk met RomM (zie FavSync); de rest blijft hier. */
 object Local {
     private const val MAX_RECENT = 12
     /** Totaal onthouden; per systeem blijven er MAX_RECENT, zodat het ene systeem het andere niet verdringt. */
@@ -46,9 +46,7 @@ object Local {
             val add = !list.removeAll { it.id == g.id }
             if (add) list.add(0, g)
             write(c, "fav", list)
-            val pending = favPending(c)
-            pending[g.id] = add
-            setFavPending(c, pending)
+            queue(c, "fav_pending", g.id, add)
             add
         }
         FavSync.sync(c)
@@ -58,10 +56,10 @@ object Local {
     // ---------- favorieten gelijk houden met de server ----------
 
     /** Wijzigingen die nog naar de server moeten: game-id -> erbij (true) of eraf (false). */
-    fun favPending(c: Context): MutableMap<Int, Boolean> {
+    private fun pending(c: Context, key: String): MutableMap<Int, Boolean> {
         val out = LinkedHashMap<Int, Boolean>()
         try {
-            val o = JSONObject(p(c).getString("fav_pending", "{}") ?: "{}")
+            val o = JSONObject(p(c).getString(key, "{}") ?: "{}")
             val keys = o.keys()
             while (keys.hasNext()) {
                 val k = keys.next()
@@ -73,11 +71,21 @@ object Local {
         return out
     }
 
-    private fun setFavPending(c: Context, m: Map<Int, Boolean>) {
+    private fun setPending(c: Context, key: String, m: Map<Int, Boolean>) {
         val o = JSONObject()
         for ((k, v) in m) o.put(k.toString(), v)
-        p(c).edit().putString("fav_pending", o.toString()).apply()
+        p(c).edit().putString(key, o.toString()).apply()
     }
+
+    private fun queue(c: Context, key: String, id: Int, add: Boolean) {
+        val m = pending(c, key)
+        m[id] = add
+        setPending(c, key, m)
+    }
+
+    fun favPending(c: Context): Map<Int, Boolean> = pending(c, "fav_pending")
+
+    fun recentPending(c: Context): Map<Int, Boolean> = pending(c, "recent_pending")
 
     /** Van welke gebruiker de favorieten op dit toestel zijn (null = nog nooit gelijkgezet). */
     fun favUser(c: Context): String? = p(c).getString("fav_user", null)
@@ -91,23 +99,29 @@ object Local {
         if (old == null) queueAllFavorites(c)
         else if (old != user) {
             write(c, "fav", emptyList())
-            setFavPending(c, emptyMap())
+            setPending(c, "fav_pending", emptyMap())
+            write(c, "recent", emptyList())
+            setPending(c, "recent_pending", emptyMap())
         }
         p(c).edit().putString("fav_user", user).apply()
     }
 
     /** Zet alle favorieten van dit toestel klaar om (opnieuw) te versturen. */
     fun queueAllFavorites(c: Context) = synchronized(this) {
-        val pending = favPending(c)
+        val pending = pending(c, "fav_pending")
         for (g in read(c, "fav")) if (g.id !in pending) pending[g.id] = true
-        setFavPending(c, pending)
+        setPending(c, "fav_pending", pending)
     }
 
     /** Haalt verstuurde wijzigingen uit de wachtrij, behalve wat intussen weer is omgezet. */
-    fun favSent(c: Context, sent: Map<Int, Boolean>) = synchronized(this) {
-        val pending = favPending(c)
-        for ((id, add) in sent) if (pending[id] == add) pending.remove(id)
-        setFavPending(c, pending)
+    fun favSent(c: Context, sent: Map<Int, Boolean>) = dequeue(c, "fav_pending", sent)
+
+    fun recentSent(c: Context, sent: Map<Int, Boolean>) = dequeue(c, "recent_pending", sent)
+
+    private fun dequeue(c: Context, key: String, sent: Map<Int, Boolean>): Unit = synchronized(this) {
+        val m = pending(c, key)
+        for ((id, add) in sent) if (m[id] == add) m.remove(id)
+        setPending(c, key, m)
     }
 
     /** Neemt de lijst van de server over. Geeft terug of er iets veranderde. */
@@ -123,23 +137,49 @@ object Local {
         true
     }
 
+    /** Eén keer: wat alleen op dit toestel stond gaat mee naar de server, oudste eerst zodat de volgorde klopt. */
+    fun queueOldRecent(c: Context, onServer: Set<Int>): Unit = synchronized(this) {
+        if (p(c).getBoolean("recent_synced", false)) return@synchronized
+        for (g in read(c, "recent").asReversed()) if (g.id !in onServer) queue(c, "recent_pending", g.id, true)
+        p(c).edit().putBoolean("recent_synced", true).apply()
+    }
+
+    /** Neemt "laatst gespeeld" van de server over. Geeft terug of er iets veranderde. */
+    fun mergeRecent(c: Context, remote: List<Game>): Boolean = synchronized(this) {
+        val waiting = pending(c, "recent_pending")
+        val old = read(c, "recent")
+        // nog niet verstuurd: blijft bovenaan staan
+        val unsent = old.filter { waiting[it.id] == true }
+        val have = unsent.map { it.id }.toHashSet()
+        val list = trimRecent(unsent + remote.filter { it.id !in have && waiting[it.id] != false })
+        if (list.map { it.id to it.coverUrl } == old.map { it.id to it.coverUrl }) return@synchronized false
+        write(c, "recent", list)
+        true
+    }
+
+    private fun trimRecent(games: List<Game>): List<Game> {
+        val perSystem = HashMap<Int, Int>()
+        return games.filter { g ->
+            val n = (perSystem[g.platformId] ?: 0) + 1
+            perSystem[g.platformId] = n
+            n <= MAX_RECENT
+        }.take(MAX_STORED)
+    }
+
     fun recent(c: Context): List<Game> = read(c, "recent").take(MAX_RECENT)
 
     /** Laatst gespeeld op een systeem. */
     fun recentFor(c: Context, platformId: Int): List<Game> = read(c, "recent").filter { it.platformId == platformId }
 
     fun addRecent(c: Context, g: Game) {
-        val list = read(c, "recent")
-        list.removeAll { it.id == g.id }
-        list.add(0, g)
-        val perSystem = HashMap<Int, Int>()
-        list.removeAll { game ->
-            val n = (perSystem[game.platformId] ?: 0) + 1
-            perSystem[game.platformId] = n
-            n > MAX_RECENT
+        synchronized(this) {
+            val list = read(c, "recent")
+            list.removeAll { it.id == g.id }
+            list.add(0, g)
+            write(c, "recent", trimRecent(list))
+            queue(c, "recent_pending", g.id, true)
         }
-        while (list.size > MAX_STORED) list.removeAt(list.size - 1)
-        write(c, "recent", list)
+        FavSync.sync(c)
     }
 
     /** Zet een (nieuwe) hoes bij een onthouden game, zonder de volgorde te veranderen. */
@@ -152,9 +192,13 @@ object Local {
     }
 
     fun removeRecent(c: Context, id: Int) {
-        val list = read(c, "recent")
-        list.removeAll { it.id == id }
-        write(c, "recent", list)
+        synchronized(this) {
+            val list = read(c, "recent")
+            list.removeAll { it.id == id }
+            write(c, "recent", list)
+            queue(c, "recent_pending", id, false)
+        }
+        FavSync.sync(c)
     }
 
     /** Onthoudt van welke games er een bewaarstand op de server staat (voor het 💾-icoontje). */

@@ -632,6 +632,10 @@ class LibraryActivity : AppCompatActivity() {
         FavSync.sync(this) {
             if (!isFinishing) {
                 refreshFavs()
+                refreshRecent()
+                refreshSaves()
+                ContinueWidget.refresh(this)
+                Shortcuts.update(this)
                 if (mode == Mode.FAVORITES) showFavorites() else gameAdapter.notifyDataSetChanged()
             }
         }

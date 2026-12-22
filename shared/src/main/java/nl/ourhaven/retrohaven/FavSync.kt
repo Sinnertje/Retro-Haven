@@ -6,7 +6,7 @@ import android.os.Looper
 import android.widget.Toast
 import java.util.concurrent.Executors
 
-/** Houdt de favorieten op dit toestel gelijk met de favorieten in RomM. Lukt het niet, dan volgt later een nieuwe poging. */
+/** Houdt favorieten en "laatst gespeeld" op dit toestel gelijk met RomM. Lukt het niet, dan volgt later een nieuwe poging. */
 object FavSync {
     private val io = Executors.newSingleThreadExecutor()
     private val main = Handler(Looper.getMainLooper())
@@ -17,12 +17,18 @@ object FavSync {
         val c = context.applicationContext
         io.execute {
             try {
-                if (syncNow(c)) main.post(onChanged)
+                val base = Store.base(c)
+                val token = Store.token(c) ?: return@execute
+                val user = Api.userId(base, token)
+                Local.setFavUser(c, "$base|$user")
+                val favorites = syncFavorites(c, base, token, user)
+                val recent = syncRecent(c, base, token)
+                if (favorites || recent) main.post(onChanged)
             } catch (e: ApiException) {
                 if (e.code == 403 && !warned) {
                     warned = true
                     main.post {
-                        Toast.makeText(c, "Favorites can't sync: pair again with collections enabled", Toast.LENGTH_LONG).show()
+                        Toast.makeText(c, "Can't sync with RomM: pair again with all permissions on", Toast.LENGTH_LONG).show()
                     }
                 }
             } catch (e: Exception) {
@@ -31,11 +37,7 @@ object FavSync {
         }
     }
 
-    private fun syncNow(c: Context): Boolean {
-        val base = Store.base(c)
-        val token = Store.token(c) ?: return false
-        val user = Api.userId(base, token)
-        Local.setFavUser(c, "$base|$user")
+    private fun syncFavorites(c: Context, base: String, token: String, user: Int): Boolean {
         val id = Api.favoriteCollection(base, token, user) ?: run {
             // nog geen verzameling in RomM: pas aanmaken als er iets in moet
             Local.queueAllFavorites(c)
@@ -54,5 +56,20 @@ object FavSync {
             try { Api.game(base, token, it) } catch (e: ApiException) { null }
         }
         return Local.mergeFavorites(c, remote, fetched)
+    }
+
+    private fun syncRecent(c: Context, base: String, token: String): Boolean {
+        Local.queueOldRecent(c, Api.recentlyPlayed(base, token).map { it.id }.toSet())
+        val pending = Local.recentPending(c)
+        for ((id, played) in pending) {
+            try {
+                Api.setLastPlayed(base, token, id, played)
+            } catch (e: ApiException) {
+                // game bestaat niet meer: uit de wachtrij, anders blijft die hangen
+                if (e.code != 404) throw e
+            }
+            Local.recentSent(c, mapOf(id to played))
+        }
+        return Local.mergeRecent(c, Api.recentlyPlayed(base, token))
     }
 }

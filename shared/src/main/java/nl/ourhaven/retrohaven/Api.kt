@@ -318,6 +318,33 @@ object Api {
         request(base, "/api/collections/$id/roms", token, if (add) "POST" else "DELETE", body)
     }
 
+    /** Laatst gespeelde games van deze gebruiker, nieuwste eerst. */
+    fun recentlyPlayed(base: String, token: String): List<Game> {
+        val o = JSONObject(
+            request(
+                base, "/api/roms?limit=100&order_by=last_played&order_dir=desc&last_played=true" +
+                    "&with_char_index=false&with_filter_values=false&with_rom_id_index=false&with_total=false", token
+            )
+        )
+        val items = o.getJSONArray("items")
+        val out = ArrayList<Game>()
+        for (i in 0 until items.length()) {
+            val g = items.getJSONObject(i)
+            val played = g.optJSONObject("rom_user")?.optString("last_played", "") ?: ""
+            if (played.isBlank() || played == "null") continue
+            val name = listOf("name", "fs_name_no_ext").map { g.optString(it, "") }
+                .firstOrNull { it.isNotBlank() && it != "null" } ?: "?"
+            out.add(Game(g.getInt("id"), name, coverOf(base, g), g.optInt("platform_id", -1)))
+        }
+        return out
+    }
+
+    /** played = true zet "laatst gespeeld" op nu, false haalt de game eruit. */
+    fun setLastPlayed(base: String, token: String, romId: Int, played: Boolean) {
+        val flag = if (played) "update_last_played" else "remove_last_played"
+        request(base, "/api/roms/$romId/props?$flag=true", token, "PUT", "{}")
+    }
+
     private fun strList(v: Any?): List<String> = when (v) {
         is JSONArray -> (0 until v.length()).flatMap { strList(v.opt(it)) }
         is JSONObject -> listOf("name", "rating", "title", "value")
