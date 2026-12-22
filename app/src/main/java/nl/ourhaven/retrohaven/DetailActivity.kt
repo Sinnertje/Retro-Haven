@@ -43,6 +43,8 @@ class DetailActivity : AppCompatActivity() {
     private lateinit var details: LinearLayout
     private lateinit var loading: ProgressBar
     private lateinit var statusRow: LinearLayout
+    private lateinit var optionRow: LinearLayout
+    private var options: PlayOptions? = null
     private val statusChips = ArrayList<TextView>()
     private var accentColor = 0
     private lateinit var bannerBox: FrameLayout
@@ -210,6 +212,11 @@ class DetailActivity : AppCompatActivity() {
         col.addView(buttons)
         updateHeart()
 
+        // ---- emulator en BIOS (zoals Settings in RomM) ----
+        optionRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        col.addView(optionRow)
+        loadOptions()
+
         // ---- status: Backlog / Playing / Finished (tik nog eens om te wissen) ----
         statusRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -305,6 +312,63 @@ class DetailActivity : AppCompatActivity() {
                 .putExtra("pid", game.platformId)
                 .putExtra("hasSave", withSave)
         )
+    }
+
+    private fun loadOptions() {
+        io.execute {
+            val o = Play.load(base, token, game.id)
+            main.post {
+                if (isFinishing) return@post
+                options = o
+                showOptions()
+            }
+        }
+    }
+
+    private fun showOptions() {
+        optionRow.removeAllViews()
+        val o = options ?: return
+        fun chip(label: String, action: () -> Unit) {
+            optionRow.addView(TextView(this).apply {
+                text = "$label  ▾"
+                textSize = 13f
+                maxLines = 1
+                ellipsize = android.text.TextUtils.TruncateAt.MIDDLE
+                gravity = Gravity.CENTER
+                setTextColor(C.TEXT)
+                background = roundBg(C.CHIP, dp(18).toFloat()).apply { setStroke(dp(1), C.OUTLINE) }
+                setPadding(dp(12), dp(8), dp(12), dp(8))
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(8) }
+                setOnClickListener { action() }
+            })
+        }
+        if (o.cores.size > 1) {
+            val own = Play.core(this, game.id)?.takeIf { it in o.cores }
+            chip("Emulator: ${own ?: "Auto"}") { pickCore(o) }
+        }
+        if (o.bios.isNotEmpty()) {
+            val own = o.bios.firstOrNull { it.id == Play.bios(this, game.id) }
+            val auto = Play.regionBios(o)
+            chip("BIOS: ${own?.name ?: auto?.name?.let { "Auto ($it)" } ?: "Auto"}") { pickBios(o) }
+        }
+    }
+
+    private fun pickCore(o: PlayOptions) {
+        val own = Play.core(this, game.id)
+        Sheet(this, "Emulator") {
+            choice("Auto", own == null || own !in o.cores, "What RomM would choose") { Play.setCore(this@DetailActivity, game.id, null); showOptions() }
+            for (core in o.cores) choice(core, own == core) { Play.setCore(this@DetailActivity, game.id, core); showOptions() }
+        }.show()
+    }
+
+    private fun pickBios(o: PlayOptions) {
+        val own = Play.bios(this, game.id)
+        Sheet(this, "BIOS") {
+            choice("Auto", o.bios.none { it.id == own }, Play.regionBios(o)?.let { "By region: ${it.name}" } ?: "What RomM would choose") {
+                Play.setBios(this@DetailActivity, game.id, 0); showOptions()
+            }
+            for (f in o.bios) choice(f.name, own == f.id) { Play.setBios(this@DetailActivity, game.id, f.id); showOptions() }
+        }.show()
     }
 
     private fun load() {

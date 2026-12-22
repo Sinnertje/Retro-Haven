@@ -61,6 +61,11 @@ class PlayerActivity : AppCompatActivity() {
     private lateinit var overlay: View
     private val main = Handler(Looper.getMainLooper())
     private var overlayGone = false
+    /** Pas waar als de emulator echt draait; tot die tijd staan onze knoppen niet over de pagina van RomM. */
+    private var gameRunning = false
+    /** Script met de gekozen emulator en BIOS; null = niets in te stellen. */
+    private var playScript: String? = null
+    private var playReloaded = false
     private var soundOn = true
     private var orientationChoice = 0 // 0 automatisch, 1 liggend, 2 rechtop
     private var startedAt = 0L
@@ -310,6 +315,15 @@ class PlayerActivity : AppCompatActivity() {
             // Zodra de spelpagina geladen is: de Play-knop van RomM zelf indrukken (een keer, maximaal 20 seconden zoeken).
             override fun onPageFinished(view: WebView, url: String?) {
                 if (url == null || !url.contains("/ejs")) return
+                // Eerst de keuzes invullen; was er iets anders opgeslagen, dan de pagina een keer opnieuw laden.
+                val script = playScript
+                if (script != null && !playReloaded) {
+                    view.evaluateJavascript(script) { r ->
+                        playReloaded = true
+                        if (r?.contains("changed") == true) view.reload() else onPageFinished(view, url)
+                    }
+                    return
+                }
                 applyTouchPrefs()
                 if (hasSave) {
                     if (!hintShown) {
@@ -396,8 +410,32 @@ class PlayerActivity : AppCompatActivity() {
         }
 
         startedAt = System.currentTimeMillis()
-        web.loadUrl("$base/rom/$romId/ejs")
-        main.postDelayed(checkStarted, 1000)
+        Thread {
+            val script = Play.load(base, token, romId)?.let { Play.script(this, romId, it) }
+            main.post {
+                if (isFinishing) return@post
+                playScript = script
+                startedAt = System.currentTimeMillis()
+                web.loadUrl("$base/rom/$romId/ejs")
+                main.postDelayed(checkStarted, 1000)
+                main.post(watchGame)
+            }
+        }.start()
+    }
+
+    /** Houdt bij of het spel al draait; dan pas komt de controller tevoorschijn. */
+    private val watchGame = object : Runnable {
+        override fun run() {
+            if (gameRunning || isFinishing) return
+            web.evaluateJavascript("(function(){var e=window.EJS_emulator;return !!(e && e.started);})()") { r ->
+                if (r == "true") {
+                    gameRunning = true
+                    updateController()
+                } else {
+                    main.postDelayed(this, 700)
+                }
+            }
+        }
     }
 
     private fun buildOverlay(name: String, cover: String?, base: String, token: String): View {
@@ -1101,7 +1139,10 @@ class PlayerActivity : AppCompatActivity() {
         val mode = padMode()
         val pid = game?.platformId ?: -1
         val move = moveFor(pid)
-        if (flexTop > 0) {
+        if (!gameRunning) {
+            controller.visibility = View.GONE
+            web.layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+        } else if (flexTop > 0) {
             controller.configure(padSpec, mode == 2, move, null)
             controller.visibility = View.VISIBLE
             if (dsBoth()) {
