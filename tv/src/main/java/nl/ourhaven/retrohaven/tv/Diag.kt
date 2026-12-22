@@ -36,7 +36,7 @@ class Diag(c: Context) : TextView(c) {
         (context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager).getMemoryInfo(mem)
         val app = context.packageManager.getPackageInfo(context.packageName, 0).versionName
         val web = if (Build.VERSION.SDK_INT >= 26) WebView.getCurrentWebViewPackage()?.versionName else null
-        val head = "THE GAME IS NOT STARTING - take a photo of this screen (Back = cancel)\n" +
+        val head = "THE GAME IS NOT STARTING - take a photo of this screen (B = cancel)\n" +
             "app $app   webview $web   ${Build.MODEL}\n" +
             "free memory ${mem.availMem / 1048576} of ${mem.totalMem / 1048576} MB   game ${game / 1048576} MB\n" +
             "step: $step\n\n"

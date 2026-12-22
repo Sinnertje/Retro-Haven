@@ -19,7 +19,7 @@ class Loading(c: Context, name: String) : LinearLayout(c) {
     private val step = c.label("Opening RomM", 15f, Tv.TEXT)
     private val bar = ProgressBar(c, null, android.R.attr.progressBarStyleHorizontal)
     private val detail = c.label(" ", 13f, Tv.MUTED)
-    private val hint = c.label("Press Back to cancel", 12f, Tv.MUTED)
+    private val hint = c.label("Press B to cancel", 12f, Tv.MUTED)
 
     init {
         orientation = VERTICAL

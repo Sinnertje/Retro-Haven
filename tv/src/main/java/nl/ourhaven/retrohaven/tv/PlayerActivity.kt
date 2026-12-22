@@ -594,7 +594,8 @@ class PlayerActivity : AppCompatActivity() {
         }
         if (menu.visibility == View.VISIBLE) return super.dispatchKeyEvent(e)
         // Zolang er geen spel draait, gaat Terug altijd terug.
-        if (!running && e.keyCode == KeyEvent.KEYCODE_BACK) {
+        // Op de controller doet B hetzelfde; die heeft vaak geen Terug-knop.
+        if (!running && (e.keyCode == KeyEvent.KEYCODE_BACK || e.keyCode == KeyEvent.KEYCODE_BUTTON_B)) {
             if (e.action == KeyEvent.ACTION_UP) finish()
             return true
         }
