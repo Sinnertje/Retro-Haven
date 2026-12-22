@@ -57,6 +57,7 @@ import java.net.URL
  * zonder apart inloggen werkt. Een eigen opstartscherm ligt eroverheen tot het spel draait.
  */
 class PlayerActivity : AppCompatActivity() {
+    private val GB_COLORS = listOf("Gray", "Green", "Color")
     private lateinit var web: WebView
     private lateinit var overlay: View
     private val main = Handler(Looper.getMainLooper())
@@ -65,6 +66,7 @@ class PlayerActivity : AppCompatActivity() {
     private var gameRunning = false
     /** Script met de gekozen emulator en BIOS; null = niets in te stellen. */
     private var playScript: String? = null
+    private var slug = ""
     private var playReloaded = false
     /** Gekozen stand om vanaf verder te spelen: adres op de server, en het opgehaalde bestand. */
     private var resumeUrl: String? = null
@@ -442,7 +444,8 @@ class PlayerActivity : AppCompatActivity() {
         startedAt = System.currentTimeMillis()
         Thread {
             val core = intent.getStringExtra("stateCore")?.takeIf { it.isNotBlank() }
-            val script = Play.load(base, token, romId)?.let { Play.script(this, romId, it, core) }
+            val options = Play.load(base, token, romId)
+            val script = options?.let { Play.script(this, romId, it, core) }
             resumeUrl?.let { url ->
                 resumeReady = try {
                     val c = URL(url).openConnection() as HttpURLConnection
@@ -460,6 +463,7 @@ class PlayerActivity : AppCompatActivity() {
             main.post {
                 if (isFinishing) return@post
                 playScript = script
+                slug = options?.slug?.lowercase().orEmpty()
                 startedAt = System.currentTimeMillis()
                 web.loadUrl("$base/rom/$romId/ejs")
                 main.postDelayed(checkStarted, 1000)
@@ -476,6 +480,7 @@ class PlayerActivity : AppCompatActivity() {
                 if (r == "true") {
                     gameRunning = true
                     updateController()
+                    applyGbColors()
                     if (resumeUrl != null) {
                         if (resumeReady) applyResume()
                         else Toast.makeText(this@PlayerActivity, "Couldn't download that state", Toast.LENGTH_LONG).show()
@@ -653,6 +658,7 @@ class PlayerActivity : AppCompatActivity() {
             }
             item("🔄", "Screen", orientationName, keepOpen = true) { nextOrientation() }
             item("🖼", "Game screen", "Position, size, sharp pixels") { showScreenSheet() }
+            if (slug == "gb") item("🎨", "Game Boy colors", GB_COLORS.getOrElse(gbColors()) { "Default" }) { showGbColors() }
             if (padSpec?.name == "Nintendo DS") {
                 val both = Local.getInt(this@PlayerActivity, "ds_both", 1) == 1
                 toggle("🪟", "DS on both halves", both, "Folded mode: touch screen on the bottom half") {
@@ -1044,6 +1050,34 @@ class PlayerActivity : AppCompatActivity() {
             })('$css');
         """.trimIndent()
         web.evaluateJavascript(js, null)
+    }
+
+    // ---------- kleuren van de eerste Game Boy ----------
+
+    /** -1 = niets aanpassen, anders een plek in GB_COLORS. */
+    private fun gbColors(): Int = Local.getInt(this, "gb_colors", -1)
+
+    private fun showGbColors() {
+        Sheet(this, "Game Boy colors") {
+            for ((i, name) in GB_COLORS.withIndex()) {
+                choice(name, gbColors() == i, keepOpen = true) {
+                    Local.setInt(this@PlayerActivity, "gb_colors", i)
+                    applyGbColors()
+                }
+            }
+        }.show()
+    }
+
+    private fun applyGbColors() {
+        val gb = gbColors()
+        if (slug != "gb" || gb < 0) return
+        val colorization = if (gb == 0) "disabled" else if (gb == 1) "internal" else "auto"
+        // Bij "Color" zoekt de emulator zelf kleuren bij de game; kent hij die niet, dan niet terugvallen op groen.
+        val palette = if (gb == 1) "GB - DMG" else "GBC - Blue"
+        web.evaluateJavascript(
+            "try{var g=EJS_emulator.gameManager;g.setVariable('gambatte_gb_internal_palette','$palette');" +
+                "g.setVariable('gambatte_gb_colorization','$colorization');}catch(e){}", null
+        )
     }
 
     // ---------- screenshot en terugspoelen ----------
