@@ -253,7 +253,7 @@ object Local {
     }
 
     /** Hoe je beweegt: 0 = kruis, 1 = duimstick, 2 = zwevende duimstick. Per systeem, anders de keuze voor alle systemen. */
-    fun padMove(c: Context, platformId: Int): Int = p(c).getInt("padmove_$platformId", p(c).getInt("padmove_all", 0))
+    fun padMove(c: Context, platformId: Int, standard: Int = 0): Int = p(c).getInt("padmove_$platformId", p(c).getInt("padmove_all", standard))
 
     fun setPadMove(c: Context, platformId: Int, mode: Int) {
         p(c).edit().putInt("padmove_$platformId", mode).apply()

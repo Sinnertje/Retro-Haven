@@ -1100,7 +1100,7 @@ class PlayerActivity : AppCompatActivity() {
         if (!::controller.isInitialized) return
         val mode = padMode()
         val pid = game?.platformId ?: -1
-        val move = Local.padMove(this, pid)
+        val move = moveFor(pid)
         if (flexTop > 0) {
             controller.configure(padSpec, mode == 2, move, null)
             controller.visibility = View.VISIBLE
@@ -1202,7 +1202,7 @@ class PlayerActivity : AppCompatActivity() {
         } else {
             Local.clearPadLayout(this, "g$romId", padOrient())
             padGameScope = false
-            controller.configure(padSpec, padMode() == 2, Local.padMove(this, pid), Local.padLayout(this, romId, pid, padOrient()))
+            controller.configure(padSpec, padMode() == 2, moveFor(pid), Local.padLayout(this, romId, pid, padOrient()))
             controller.setEditing(true)
             Toast.makeText(this, "This game uses the system layout again", Toast.LENGTH_SHORT).show()
         }
@@ -1214,7 +1214,7 @@ class PlayerActivity : AppCompatActivity() {
         if (padGameScope) {
             Local.clearPadLayout(this, "g$romId", padOrient())
             padGameScope = false
-            controller.configure(padSpec, padMode() == 2, Local.padMove(this, pid), Local.padLayout(this, romId, pid, padOrient()))
+            controller.configure(padSpec, padMode() == 2, moveFor(pid), Local.padLayout(this, romId, pid, padOrient()))
             controller.setEditing(true)
             Toast.makeText(this, "This game uses the system layout again", Toast.LENGTH_SHORT).show()
         } else {
@@ -1223,6 +1223,12 @@ class PlayerActivity : AppCompatActivity() {
             Toast.makeText(this, "Layout reset for this system", Toast.LENGTH_SHORT).show()
         }
         updatePadBar()
+    }
+
+    /** Kruis of stick voor dit systeem. Arcade en Neo Geo krijgen standaard de arcadestick. */
+    private fun moveFor(pid: Int): Int {
+        val arcade = padSpec?.name == "Arcade" || padSpec?.name == "Neo Geo"
+        return Local.padMove(this, pid, if (arcade) 3 else 0)
     }
 
     private fun showControllerSheet() {
@@ -1238,11 +1244,12 @@ class PlayerActivity : AppCompatActivity() {
             choice("RomM's own buttons", mode == 0, keepOpen = true) { Local.setPadMode(this@PlayerActivity, pid, 0); updateController() }
             choice("Own controller", mode == 1, spec.name, keepOpen = true) { Local.setPadMode(this@PlayerActivity, pid, 1); updateController() }
             choice("Own controller, mirrored", mode == 2, "For left-handed play", keepOpen = true) { Local.setPadMode(this@PlayerActivity, pid, 2); updateController() }
-            val move = Local.padMove(this@PlayerActivity, pid)
+            val move = moveFor(pid)
             val eff = if (move == 2 && !spec.floating) 1 else move
             header("Moving around")
             choice("D-pad", eff == 0, keepOpen = true) { Local.setPadMove(this@PlayerActivity, pid, 0); updateController() }
             choice("Thumbstick", eff == 1, "Presses the D-pad directions", keepOpen = true) { Local.setPadMove(this@PlayerActivity, pid, 1); updateController() }
+            choice("Arcade stick", eff == 3, "Red ball joystick, 8 directions", keepOpen = true) { Local.setPadMove(this@PlayerActivity, pid, 3); updateController() }
             if (spec.floating) {
                 choice("Floating thumbstick", eff == 2, "Appears under your thumb", keepOpen = true) { Local.setPadMove(this@PlayerActivity, pid, 2); updateController() }
             }

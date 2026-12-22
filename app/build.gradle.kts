@@ -13,7 +13,7 @@ android {
         targetSdk = 34
         // Op GitHub is het versienummer gelijk aan het buildnummer (zie de workflow), zodat de app zelf kan vergelijken.
         versionCode = (project.findProperty("buildNumber") as String?)?.toIntOrNull() ?: 8
-        versionName = "0.15.5"
+        versionName = "0.15.6"
     }
 
     // Vaste (openbare) sleutel, zodat nieuwe builds over de oude heen te installeren zijn.

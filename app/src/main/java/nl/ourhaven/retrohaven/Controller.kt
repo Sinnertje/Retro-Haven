@@ -21,7 +21,7 @@ import kotlin.math.hypot
  * bij een stickrichting (16 t/m 23) loopt de waarde van 0 tot 32767.
  * Een aanraking buiten alle knoppen wordt niet opgevangen, zodat het spel eronder (bijvoorbeeld het touchscreen van de DS) bereikbaar blijft.
  *
- * Bewegen kan met het kruis (move 0), een duimstick (move 1) of een zwevende duimstick (move 2); de stick drukt dan de richtingen van het kruis in.
+ * Bewegen kan met het kruis (move 0), een duimstick (move 1), een zwevende duimstick (move 2) of een arcadestick (move 3); de stick drukt dan de richtingen van het kruis in.
  * In de bewerkstand kun je elk onderdeel slepen, groter of kleiner maken en verbergen.
  */
 class ControllerView(context: Context, private val onInput: (Int, Int) -> Unit) : View(context) {
@@ -354,7 +354,7 @@ class ControllerView(context: Context, private val onInput: (Int, Int) -> Unit) 
         return when (it.el) {
             is StickEl -> hitItem(it, x, y)
             is DpadEl -> when (move) {
-                1 -> hitItem(it, x, y)
+                1, 3 -> hitItem(it, x, y)
                 2 -> inFloatZone(x, y) && !otherHit(x, y)
                 else -> false
             }
@@ -532,7 +532,7 @@ class ControllerView(context: Context, private val onInput: (Int, Int) -> Unit) 
             val faded = it.hidden
             if (faded) c.saveLayerAlpha(0f, 0f, width.toFloat(), height.toFloat(), 70)
             when (val el = it.el) {
-                is DpadEl -> if (move == 0) drawDpad(c, it) else drawStick(c, it, true)
+                is DpadEl -> when (move) { 0 -> drawDpad(c, it); 3 -> drawArcadeStick(c, it); else -> drawStick(c, it, true) }
                 is StickEl -> drawStick(c, it, false)
                 is BtnEl -> {
                     base(cur[el.idx] != 0)
@@ -583,6 +583,30 @@ class ControllerView(context: Context, private val onInput: (Int, Int) -> Unit) 
         val ky = by + it.knobY * it.r * 0.6f
         c.drawCircle(kx, ky, it.r * 0.42f, fill)
         c.drawCircle(kx, ky, it.r * 0.42f, line)
+    }
+
+    /** Arcadestick: zwarte voet, stalen pen en een rode bol die met je duim meebeweegt. */
+    private fun drawArcadeStick(c: Canvas, it: Item) {
+        val d = resources.displayMetrics.density
+        val p = Paint(Paint.ANTI_ALIAS_FLAG)
+        p.color = Color.argb(225, 18, 18, 22)
+        c.drawCircle(it.cx, it.cy, it.r, p)
+        c.drawCircle(it.cx, it.cy, it.r, line)
+        p.color = Color.argb(255, 40, 40, 46)
+        c.drawCircle(it.cx, it.cy, it.r * 0.34f, p)
+        val bx = it.cx + it.knobX * it.r * 0.5f
+        val by = it.cy + it.knobY * it.r * 0.5f
+        p.color = Color.argb(255, 170, 172, 180)
+        p.strokeWidth = maxOf(it.r * 0.16f, 3f * d)
+        p.strokeCap = Paint.Cap.ROUND
+        c.drawLine(it.cx, it.cy, bx, by, p)
+        val ball = it.r * 0.5f
+        p.color = Color.rgb(140, 12, 20)
+        c.drawCircle(bx, by, ball, p)
+        p.color = if (it.ptr != -1) Color.rgb(255, 66, 66) else Color.rgb(222, 28, 40)
+        c.drawCircle(bx - ball * 0.06f, by - ball * 0.08f, ball * 0.88f, p)
+        p.color = Color.argb(170, 255, 255, 255)
+        c.drawCircle(bx - ball * 0.34f, by - ball * 0.38f, ball * 0.18f, p)
     }
 
     private fun drawDpad(c: Canvas, it: Item) {
