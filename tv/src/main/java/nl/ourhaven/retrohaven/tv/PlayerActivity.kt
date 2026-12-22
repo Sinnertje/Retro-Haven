@@ -52,6 +52,8 @@ class PlayerActivity : AppCompatActivity() {
     private lateinit var menu: View
     private lateinit var controls: Controls
     private var slug = ""
+    /** Het systeem van deze game, voor de schermkeuze. Leeg tot RomM het verteld heeft. */
+    private var system = ""
     private var lastPad: InputDevice? = null
     private lateinit var favorite: MenuRow
     private lateinit var diag: Diag
@@ -550,6 +552,13 @@ class PlayerActivity : AppCompatActivity() {
             val info = try { Api.gameInfo(base, token, romId) } catch (e: Exception) { null } ?: return@Thread
             main.post {
                 if (isFinishing) return@post
+                system = info.slug.lowercase()
+                val chosen = Settings.screen(this, system)
+                if (chosen != screenStyle) {
+                    screenStyle = chosen
+                    makeBorders()
+                    refit()
+                }
                 val color = Tv.accentFor(info.slug)
                 artColor = color
                 borders?.color = color
@@ -1105,7 +1114,7 @@ class PlayerActivity : AppCompatActivity() {
     private fun chooseScreen(i: Int) {
         if (i == screenStyle) return
         screenStyle = i
-        Settings.setScreen(this, i)
+        Settings.setScreen(this, i, system)
         screenRow.value = screenName(i)
         showColor()
         makeBorders()

@@ -30,8 +30,24 @@ object Settings {
         "Handheld: Game Gear", "Handheld: Neo Geo Pocket", "Handheld: Neo Geo Pocket Color",
         "Handheld: Atari Lynx",
     )
-    fun screen(c: Context): Int = p(c).getInt("screen", ORIGINAL).coerceIn(0, SCREENS.size - 1)
-    fun setScreen(c: Context, i: Int) = p(c).edit().putInt("screen", i).apply()
+    /** Handheld-systemen krijgen vanzelf hun eigen handheld; de waarde is de plek in [SCREENS]. */
+    private val OWN = mapOf(
+        "gb" to HANDHELD_GB, "gbc" to HANDHELD_GBC, "gba" to HANDHELD_GBA, "gamegear" to 9,
+        "neo-geo-pocket" to 10, "neo-geo-pocket-color" to 11, "lynx" to 12,
+    )
+
+    /**
+     * De schermkeuze voor dit systeem. Bij een handheld-systeem is dat zijn eigen handheld, tot je in het
+     * pauzemenu iets anders kiest (dat onthouden we per systeem). De rest deelt één keuze.
+     */
+    fun screen(c: Context, slug: String = ""): Int {
+        val own = OWN[slug]
+        val i = if (own != null) p(c).getInt("screen_$slug", own) else p(c).getInt("screen", ORIGINAL)
+        return i.coerceIn(0, SCREENS.size - 1)
+    }
+
+    fun setScreen(c: Context, i: Int, slug: String = "") =
+        p(c).edit().putInt(if (slug in OWN) "screen_$slug" else "screen", i).apply()
 
     /** Gekozen kleur, per handheld. */
     fun frameColor(c: Context, id: String): Int = p(c).getInt("color_$id", 0)
@@ -63,7 +79,7 @@ object Settings {
             row.value = onOff(autoSave(a))
         }
         menu.row("moon", "Screensaver with videos", minutesText(screensaver(a))) { screensaverChoice(a, it) }
-        menu.row("screen", "Screen while playing", SCREENS[screen(a)].removePrefix("Border: ").removePrefix("Handheld: ")) { screenChoice(a, it) }
+        menu.row("screen", "Screen (non-handheld games)", SCREENS[screen(a)].removePrefix("Border: ").removePrefix("Handheld: ")) { screenChoice(a, it) }
         menu.line()
         menu.row("grid", "Show systems", "\u203A") { systems(a, platforms, changed) }
         menu.row("info", "Credits", "\u203A") { credits(a) }
@@ -71,7 +87,7 @@ object Settings {
     }
 
     private fun screenChoice(a: Activity, from: MenuRow) {
-        val menu = SideMenu(a, "Screen while playing")
+        val menu = SideMenu(a, "Screen (non-handheld games)")
         val now = screen(a)
         for ((i, name) in SCREENS.withIndex()) {
             menu.row(if (i == now) "check" else "screen", name) {
