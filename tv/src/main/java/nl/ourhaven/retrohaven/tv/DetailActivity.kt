@@ -33,6 +33,7 @@ class DetailActivity : AppCompatActivity() {
     private var options: PlayOptions? = null
     private var preview: Preview? = null
     private var resumed = false
+    private var playId = 0
 
     override fun onResume() {
         super.onResume()
@@ -69,7 +70,7 @@ class DetailActivity : AppCompatActivity() {
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            setPadding(dp(48), dp(48), dp(40), dp(24))
+            setPadding(dp(42), dp(32), dp(42), dp(22))
             background = tint(Color.rgb(60, 56, 90))
             clipToPadding = false
         }
@@ -82,27 +83,33 @@ class DetailActivity : AppCompatActivity() {
             elevation = dp(10).toFloat()
         }
         Img.load(cover, game.coverUrl, base, token)
-        left.addView(cover, LinearLayout.LayoutParams(dp(248), dp(350)))
+        left.addView(cover, LinearLayout.LayoutParams(dp(203), dp(287)))
+        // Emulator en BIOS staan onder de hoes, zodat het filmpje de ruimte krijgt.
+        optionRow = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            clipChildren = false
+        }
+        left.addView(optionRow.margins(t = 12))
         val details = label("", 12f, SOFT)
         left.addView(details.margins(t = 16))
-        root.addView(left, LinearLayout.LayoutParams(dp(248), -1).apply { marginEnd = dp(42) })
+        root.addView(left, LinearLayout.LayoutParams(dp(203), -1).apply { marginEnd = dp(33) })
 
         val col = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             clipChildren = false
             clipToPadding = false
         }
-        col.addView(label(game.name, 32f, Tv.TEXT, true).apply {
+        col.addView(label(game.name, 30f, Tv.TEXT, true).apply {
             maxLines = 1
             ellipsize = android.text.TextUtils.TruncateAt.END
         })
         val chips = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        col.addView(chips.margins(t = 10))
-        val summary = label("", 14f, Tv.TEXT).apply {
-            maxLines = 3
+        col.addView(chips.margins(t = 8))
+        val summary = label("", 13f, Tv.TEXT).apply {
+            maxLines = 2
             ellipsize = android.text.TextUtils.TruncateAt.END
         }
-        col.addView(summary.margins(t = 14, b = 16))
+        col.addView(summary.margins(t = 10, b = 10))
 
         val buttons = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -110,6 +117,7 @@ class DetailActivity : AppCompatActivity() {
             clipChildren = false
         }
         val play = pill(button("▶  Play", true) { play(null) }).apply {
+            id = android.view.View.generateViewId()
             textSize = 17f
             setPadding(dp(46), dp(11), dp(46), dp(11))
         }
@@ -125,14 +133,11 @@ class DetailActivity : AppCompatActivity() {
         favText()
         buttons.addView(fav)
         col.addView(buttons)
-        optionRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            clipChildren = false
-        }
-        col.addView(optionRow.margins(t = 10))
-        val shots = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        col.addView(shots.margins(t = 16, w = -1))
-        root.addView(col, LinearLayout.LayoutParams(0, -2, 1f))
+        // Onderaan: groot vak voor het filmpje met rechts twee screenshots; vult de rest van het scherm.
+        val media = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        col.addView(media, LinearLayout.LayoutParams(-1, 0, 1f).apply { topMargin = dp(14) })
+        playId = play.id
+        root.addView(col, LinearLayout.LayoutParams(0, -1, 1f))
         setContentView(root)
         play.requestFocus()
 
@@ -160,25 +165,33 @@ class DetailActivity : AppCompatActivity() {
                         if (bmp != null && !isFinishing) root.background = tint(bmp.getPixel(2, bmp.height / 2))
                     }
                 }
-                val slots = if (info.video.isNotBlank()) 2 else 3
-                if (info.video.isNotBlank()) {
-                    val frame = Preview(this@DetailActivity, info.video, base, token, info.screenshots.firstOrNull())
-                    preview = frame
-                    shots.addView(frame, LinearLayout.LayoutParams(0, dp(132), 1f).apply { marginEnd = dp(10) })
-                    if (resumed) frame.start()
-                }
-                for (url in info.screenshots.drop(3 - slots).take(slots)) {
-                    val shot = ImageView(this@DetailActivity).apply {
-                        scaleType = ImageView.ScaleType.CENTER_CROP
+                fun picture(url: String?) = ImageView(this@DetailActivity).apply {
+                    scaleType = ImageView.ScaleType.CENTER_CROP
+                    if (url != null) {
                         background = box(Tv.CARD)
                         outlineProvider = android.view.ViewOutlineProvider.BACKGROUND
                         clipToOutline = true
+                        Img.load(this, url, base, token)
                     }
-                    Img.load(shot, url, base, token)
-                    shots.addView(shot, LinearLayout.LayoutParams(0, dp(132), 1f).apply { marginEnd = dp(10) })
                 }
-                // Lege vakken zodat een enkel plaatje niet over de hele breedte wordt uitgerekt.
-                while (shots.childCount in 1..2) shots.addView(android.view.View(this@DetailActivity), LinearLayout.LayoutParams(0, 1, 1f).apply { marginEnd = dp(10) })
+                val first = info.screenshots.firstOrNull()
+                val big: android.view.View? = when {
+                    info.video.isNotBlank() -> Preview(this@DetailActivity, info.video, base, token, first).also {
+                        preview = it
+                        if (resumed) it.start()
+                    }
+                    first != null -> picture(first)
+                    else -> null
+                }
+                if (big == null) return@post
+                media.addView(big, LinearLayout.LayoutParams(0, -1, 405f).apply { marginEnd = dp(12) })
+                val side = LinearLayout(this@DetailActivity).apply { orientation = LinearLayout.VERTICAL }
+                for (i in 1..2) {
+                    side.addView(picture(info.screenshots.getOrNull(i)), LinearLayout.LayoutParams(-1, 0, 1f).apply {
+                        if (i == 2) topMargin = dp(10)
+                    })
+                }
+                media.addView(side, LinearLayout.LayoutParams(0, -1, 220f))
             }
         }
         io.execute {
@@ -199,9 +212,11 @@ class DetailActivity : AppCompatActivity() {
             val v = pill(button("$text  ▾", false, action))
             v.textSize = 13f
             v.maxLines = 1
-            v.maxWidth = dp(260)
+            v.maxWidth = dp(203)
+            v.id = android.view.View.generateViewId()
+            v.nextFocusRightId = playId
             v.ellipsize = android.text.TextUtils.TruncateAt.MIDDLE
-            optionRow.addView(v.margins(r = 10))
+            optionRow.addView(v.margins(b = 8))
         }
         if (o.cores.size > 1) {
             val own = Play.core(this, game.id)?.takeIf { it in o.cores }
@@ -213,6 +228,7 @@ class DetailActivity : AppCompatActivity() {
             val auto = Play.regionBios(o)
             chip("BIOS: ${own?.name ?: auto?.name?.let { "Auto ($it)" } ?: "Auto"}") { pickBios(o) }
         }
+        optionRow.getChildAt(0)?.let { findViewById<android.view.View>(playId)?.nextFocusLeftId = it.id }
         if (focus >= 0) optionRow.getChildAt(focus)?.requestFocus()
     }
 
