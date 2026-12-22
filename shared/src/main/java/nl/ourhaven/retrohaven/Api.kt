@@ -248,7 +248,7 @@ object Api {
             if (cover == null) cover = coverOf(base, o)
             out.add(GameCollection(o.getInt("id"), name, count, cover))
         }
-        return out.sortedWith(compareBy<Platform> { rank(it.slug) }.thenBy { it.name.lowercase() })
+        return out.sortedBy { it.name.lowercase() }
     }
 
     private fun strList(v: Any?): List<String> = when (v) {
