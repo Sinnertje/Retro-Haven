@@ -152,6 +152,8 @@ class PlayerActivity : AppCompatActivity() {
         web.webViewClient = object : WebViewClient() {
             // Zonder dit sluit Android de hele app als de speler crasht (vaak te weinig geheugen).
             override fun onRenderProcessGone(view: WebView, detail: android.webkit.RenderProcessGoneDetail): Boolean {
+                // Na het afsluiten stoppen we de speler zelf; dan is er niets te melden.
+                if (isFinishing || isDestroyed) return true
                 diag.add(if (detail.didCrash()) "APP: the player crashed" else "APP: Android stopped the player (out of memory)")
                 running = false
                 failed = true
@@ -405,6 +407,15 @@ class PlayerActivity : AppCompatActivity() {
                     cfg.onAbort = function(m) { console.error('core abort: ' + m); };
                     console.log('emulator loading');
                     return orig.apply(this, arguments).then(function(mod) {
+                      // Grote games niet nog eens kopiëren: de nagemaakte schijf neemt het blok geheugen over.
+                      var write = mod.FS && mod.FS.writeFile;
+                      if (write) mod.FS.writeFile = function(path, data, opts) {
+                        if (data && data.BYTES_PER_ELEMENT === 1 && data.byteLength > 33554432) {
+                          opts = Object.assign({}, opts, { canOwn: true });
+                          console.log('game not copied: ' + data.byteLength + ' bytes');
+                        }
+                        return write.call(this, path, data, opts);
+                      };
                       var call = mod.callMain;
                       mod.callMain = function(args) {
                         args.unshift('-v');
@@ -806,7 +817,11 @@ class PlayerActivity : AppCompatActivity() {
         main.removeCallbacksAndMessages(null)
         if (::web.isInitialized) {
             web.stopLoading()
-            web.destroy()
+            // Het geheugen van de speler helemaal vrijgeven, anders past de volgende grote game er niet in.
+            val player = web
+            (player.parent as? android.view.ViewGroup)?.removeView(player)
+            if (android.os.Build.VERSION.SDK_INT >= 29) player.webViewRenderProcess?.terminate()
+            Handler(Looper.getMainLooper()).postDelayed({ player.destroy() }, 500)
         }
         super.onDestroy()
     }
