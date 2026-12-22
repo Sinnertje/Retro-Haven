@@ -2,6 +2,8 @@ package nl.ourhaven.retrohaven.tv
 
 import android.annotation.SuppressLint
 import android.app.Activity
+import android.os.Handler
+import android.os.Looper
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Toast
@@ -82,7 +84,7 @@ object Downloads {
                             Toast.makeText(a, "Downloads deleted", Toast.LENGTH_SHORT).show()
                         }
                         // De pagina pas opruimen als het wissen de kans heeft gehad.
-                        .setOnDismissListener { view.postDelayed({ view.destroy() }, 2000) }
+                        .setOnDismissListener { Handler(Looper.getMainLooper()).postDelayed({ view.destroy() }, 2000) }
                         .show()
                 }
             }
