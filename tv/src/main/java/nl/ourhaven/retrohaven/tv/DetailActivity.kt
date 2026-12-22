@@ -14,6 +14,8 @@ import nl.ourhaven.retrohaven.Api
 import nl.ourhaven.retrohaven.Game
 import nl.ourhaven.retrohaven.Img
 import nl.ourhaven.retrohaven.Local
+import nl.ourhaven.retrohaven.Play
+import nl.ourhaven.retrohaven.PlayOptions
 import nl.ourhaven.retrohaven.SaveItem
 import nl.ourhaven.retrohaven.Store
 import nl.ourhaven.retrohaven.dp
@@ -24,6 +26,8 @@ class DetailActivity : AppCompatActivity() {
     private val io = Executors.newSingleThreadExecutor()
     private val main = Handler(Looper.getMainLooper())
     private lateinit var game: Game
+    private lateinit var optionRow: LinearLayout
+    private var options: PlayOptions? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -37,7 +41,6 @@ class DetailActivity : AppCompatActivity() {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setBackgroundColor(Tv.BG)
             setPadding(dp(56), dp(40), dp(56), dp(40))
         }
         val cover = ImageView(this).apply {
@@ -51,7 +54,9 @@ class DetailActivity : AppCompatActivity() {
         col.addView(label(game.name, 28f, Tv.TEXT, true).apply { maxLines = 2 })
         val meta = label("", 14f, Tv.PINK)
         col.addView(meta.margins(t = 6))
-        val summary = label("", 14f, Tv.MUTED).apply { maxLines = 6 }
+        val details = label("", 13f, Tv.CYAN)
+        col.addView(details.margins(t = 4))
+        val summary = label("", 14f, Tv.MUTED).apply { maxLines = 4 }
         col.addView(summary.margins(t = 10, b = 18))
 
         val buttons = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
@@ -67,8 +72,15 @@ class DetailActivity : AppCompatActivity() {
         favText()
         buttons.addView(fav)
         col.addView(buttons)
+        optionRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        col.addView(optionRow.margins(t = 12))
+        val shots = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        col.addView(shots.margins(t = 18))
         root.addView(col, LinearLayout.LayoutParams(0, -2, 1f))
-        setContentView(root)
+        val back = Backdrop(this, sharp = true)
+        back.addView(root, android.widget.FrameLayout.LayoutParams(-1, -1))
+        setContentView(back)
+        back.show(game)
         play.requestFocus()
 
         io.execute {
@@ -76,8 +88,84 @@ class DetailActivity : AppCompatActivity() {
             main.post {
                 meta.text = listOf(info.platform, info.year, info.genres, info.players).filter { it.isNotBlank() }.joinToString("  ·  ")
                 summary.text = info.summary
+                details.text = listOf(info.rating, info.developers, info.size).filter { it.isNotBlank() }.joinToString("  ·  ")
+                for (url in info.screenshots.take(3)) {
+                    val shot = ImageView(this).apply {
+                        scaleType = ImageView.ScaleType.CENTER_CROP
+                        background = box(Tv.CARD)
+                        outlineProvider = android.view.ViewOutlineProvider.BACKGROUND
+                        clipToOutline = true
+                    }
+                    Img.load(shot, url, base, token)
+                    shots.addView(shot, LinearLayout.LayoutParams(dp(144), dp(92)).apply { marginEnd = dp(10) })
+                }
             }
         }
+        io.execute {
+            val o = Play.load(base, token, game.id)
+            main.post {
+                if (isFinishing) return@post
+                options = o
+                showOptions()
+            }
+        }
+    }
+
+    /** Knoppen voor emulator en BIOS, net als op de telefoon. */
+    private fun showOptions(focus: Int = -1) {
+        optionRow.removeAllViews()
+        val o = options ?: return
+        fun chip(text: String, action: () -> Unit) {
+            val v = button("$text  ▾", false, action)
+            v.textSize = 13f
+            v.maxLines = 1
+            v.maxWidth = dp(260)
+            v.ellipsize = android.text.TextUtils.TruncateAt.MIDDLE
+            optionRow.addView(v.margins(r = 12))
+        }
+        if (o.cores.size > 1) {
+            val own = Play.core(this, game.id)?.takeIf { it in o.cores }
+            val def = Play.systemCore(this, o.slug)?.takeIf { it in o.cores }
+            chip("Emulator: ${own ?: def ?: "Auto"}") { pickCore(o) }
+        }
+        if (o.bios.isNotEmpty()) {
+            val own = o.bios.firstOrNull { it.id == Play.bios(this, game.id) }
+            val auto = Play.regionBios(o)
+            chip("BIOS: ${own?.name ?: auto?.name?.let { "Auto ($it)" } ?: "Auto"}") { pickBios(o) }
+        }
+        if (focus >= 0) optionRow.getChildAt(focus)?.requestFocus()
+    }
+
+    private fun pickCore(o: PlayOptions) {
+        val own = Play.core(this, game.id)?.takeIf { it in o.cores }
+        val def = Play.systemCore(this, o.slug)?.takeIf { it in o.cores }
+        val items = ArrayList<Pair<String, () -> Unit>>()
+        items.add("This game: Auto" to { Play.setCore(this, game.id, null) })
+        for (core in o.cores) items.add("This game: $core" to { Play.setCore(this, game.id, core) })
+        for (core in o.cores) items.add("All ${o.slug} games: $core" to { Play.setSystemCore(this, o.slug, core) })
+        items.add("All ${o.slug} games: no fixed emulator" to { Play.setSystemCore(this, o.slug, null) })
+        val checked = if (own != null) 1 + o.cores.indexOf(own) else 0
+        AlertDialog.Builder(this)
+            .setTitle(if (def == null) "Emulator" else "Emulator (system: $def)")
+            .setSingleChoiceItems(items.map { it.first }.toTypedArray(), checked) { d, i ->
+                items[i].second()
+                d.dismiss()
+                showOptions(0)
+            }
+            .show()
+    }
+
+    private fun pickBios(o: PlayOptions) {
+        val own = Play.bios(this, game.id)
+        val names = listOf("Auto") + o.bios.map { it.name }
+        AlertDialog.Builder(this)
+            .setTitle("BIOS")
+            .setSingleChoiceItems(names.toTypedArray(), o.bios.indexOfFirst { it.id == own } + 1) { d, i ->
+                Play.setBios(this, game.id, if (i == 0) 0 else o.bios[i - 1].id)
+                d.dismiss()
+                showOptions(if (o.cores.size > 1) 1 else 0)
+            }
+            .show()
     }
 
     private fun play(state: SaveItem?) {

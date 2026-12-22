@@ -1,12 +1,14 @@
 package nl.ourhaven.retrohaven.tv
 
 import android.content.Intent
+import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
+import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -31,6 +33,7 @@ class HomeActivity : AppCompatActivity() {
     private var platforms: List<Platform> = emptyList()
     private var shown = ""
     private var error = ""
+    private var backdrop: Backdrop? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -38,6 +41,10 @@ class HomeActivity : AppCompatActivity() {
             startActivity(Intent(this, LoginActivity::class.java))
             finish()
             return
+        }
+        window.decorView.viewTreeObserver.addOnGlobalFocusChangeListener { _, v ->
+            val g = (v as? Tile)?.game ?: v?.tag as? Game
+            if (g != null) backdrop?.show(g)
         }
         build()
         load()
@@ -89,13 +96,21 @@ class HomeActivity : AppCompatActivity() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
+        top.addView(ImageView(this).apply { setImageResource(R.drawable.logo) }, LinearLayout.LayoutParams(dp(36), dp(36)).apply { marginEnd = dp(10) })
         top.addView(label("RETRO HAVEN TV", 20f, Tv.CYAN, true).apply {
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         })
-        top.addView(button("Search") { grid(search = true) }.margins(l = 8))
-        top.addView(button("All systems") { grid() }.margins(l = 8))
-        top.addView(button("Controller") { startActivity(Intent(this, PadActivity::class.java)) }.margins(l = 8))
-        top.addView(button("Check for updates") { Updater.check(this) }.margins(l = 8))
+        fun tool(text: String, icon: Int, action: () -> Unit) {
+            val v = button(text, false, action)
+            v.margins(l = 8)
+            v.setCompoundDrawablesRelativeWithIntrinsicBounds(icon, 0, 0, 0)
+            v.compoundDrawablePadding = dp(6)
+            top.addView(v)
+        }
+        tool("Search", R.drawable.ic_search) { grid(search = true) }
+        tool("Systems", R.drawable.ic_systems) { grid() }
+        tool("Controller", R.drawable.ic_pad) { startActivity(Intent(this, PadActivity::class.java)) }
+        tool("Update", R.drawable.ic_update) { Updater.check(this) }
         col.addView(top)
         if (error.isNotEmpty()) {
             col.addView(label(error, 14f, Tv.PINK).margins(t = 12))
@@ -113,18 +128,21 @@ class HomeActivity : AppCompatActivity() {
             col.addView(label("Systems", 16f, Tv.TEXT, true).margins(t = 16, b = 8))
             val line = line()
             for (p in platforms) {
-                val b = button("${p.name}  (${p.count})") { grid(p.id) }.margins(r = 12)
-                line.addView(b)
-                if (first == null) first = b
+                val tile = systemTile(p)
+                line.addView(tile)
+                if (first == null) first = tile
             }
             col.addView(scroller(line))
         }
 
-        setContentView(ScrollView(this).apply {
-            setBackgroundColor(Tv.BG)
+        val back = Backdrop(this)
+        backdrop = back
+        back.addView(ScrollView(this).apply {
             isFocusable = false
             addView(col)
-        })
+        }, FrameLayout.LayoutParams(-1, -1))
+        setContentView(back)
+        (recent.firstOrNull() ?: added.firstOrNull())?.let { back.show(it) }
         first?.requestFocus()
     }
 
@@ -132,11 +150,34 @@ class HomeActivity : AppCompatActivity() {
         startActivity(Intent(this, GridActivity::class.java).putExtra("pid", platformId).putExtra("search", search))
     }
 
-    /** Grote balk bovenaan met het laatst gespeelde spel. */
+    /** Logo, naam en aantal games van een systeem. */
+    private fun systemTile(p: Platform): View {
+        val tile = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            background = box(Tv.CARD, 10)
+            setPadding(dp(8), dp(8), dp(8), dp(8))
+            tvFocus(1.08f, 10)
+            setOnClickListener { grid(p.id) }
+        }
+        val logo = ImageView(this).apply { scaleType = ImageView.ScaleType.FIT_CENTER }
+        // RomM bewaart het logo van een systeem als <slug>.ico.
+        val base = Store.base(this)
+        Img.load(logo, if (p.slug.isNotBlank()) "$base/assets/platforms/${p.slug}.ico" else null, base, Store.token(this))
+        tile.addView(logo, LinearLayout.LayoutParams(dp(48), dp(48)))
+        tile.addView(label(p.name, 12f, Tv.TEXT, true).apply {
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
+        }.margins(t = 4))
+        tile.addView(label("${p.count} games", 10f, Tv.MUTED))
+        tile.layoutParams = LinearLayout.LayoutParams(dp(140), dp(108)).apply { marginEnd = dp(12) }
+        return tile
+    }
+
+    /** Grote balk bovenaan met het laatst gespeelde spel en een screenshot als achtergrond. */
     private fun hero(col: LinearLayout, g: Game): View {
         val box = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            background = box(Tv.CARD, 12)
             setPadding(dp(20), dp(16), dp(20), dp(16))
             gravity = Gravity.CENTER_VERTICAL
             clipChildren = false
@@ -162,10 +203,30 @@ class HomeActivity : AppCompatActivity() {
             )
         }.margins(r = 12)
         buttons.addView(play)
-        buttons.addView(button("Load state") { openGame(g) })
+        val load = button("Load state") { openGame(g) }
+        buttons.addView(load)
+        play.tag = g
+        load.tag = g
         text.addView(buttons)
-        box.addView(text)
-        col.addView(box.margins(t = 16, w = -1))
+        box.addView(text, LinearLayout.LayoutParams(0, -2, 1f))
+
+        val frame = FrameLayout(this).apply {
+            background = this@HomeActivity.box(Tv.CARD, 12)
+            outlineProvider = android.view.ViewOutlineProvider.BACKGROUND
+            clipToOutline = true
+        }
+        val shot = ImageView(this).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
+        frame.addView(shot, FrameLayout.LayoutParams(-1, -1))
+        val rgb = Tv.CARD and 0x00FFFFFF
+        frame.addView(View(this).apply {
+            background = GradientDrawable(
+                GradientDrawable.Orientation.LEFT_RIGHT,
+                intArrayOf(rgb or (0xF5 shl 24), rgb or (0xC0 shl 24), rgb or (0x30 shl 24))
+            )
+        }, FrameLayout.LayoutParams(-1, -1))
+        frame.addView(box, FrameLayout.LayoutParams(-1, -1))
+        Shots.get(this, g.id) { url -> Img.load(shot, url, Store.base(this), Store.token(this)) }
+        col.addView(frame, LinearLayout.LayoutParams(-1, dp(186)).apply { topMargin = dp(16) })
         return play
     }
 
@@ -191,7 +252,7 @@ class HomeActivity : AppCompatActivity() {
         var first: View? = null
         for (g in games) {
             val t = Tile(this, dp(108), dp(144))
-            t.bind(g.name, g.coverUrl)
+            t.bind(g)
             t.setOnClickListener { openGame(g) }
             t.favoriteOnY({ g })
             line.addView(t.margins(r = 14))

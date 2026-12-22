@@ -40,14 +40,13 @@ class GridActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            setBackgroundColor(Tv.BG)
         }
         menu = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(20), dp(24), dp(16), dp(24))
         }
         root.addView(ScrollView(this).apply {
-            setBackgroundColor(Tv.PANEL)
+            setBackgroundColor((Tv.PANEL and 0x00FFFFFF) or (0xD8 shl 24))
             isFocusable = false
             addView(menu)
         }, LinearLayout.LayoutParams(dp(220), -1))
@@ -67,7 +66,12 @@ class GridActivity : AppCompatActivity() {
         }
         right.addView(grid, LinearLayout.LayoutParams(-1, 0, 1f))
         root.addView(right, LinearLayout.LayoutParams(0, -1, 1f))
-        setContentView(root)
+        val back = Backdrop(this)
+        back.addView(root, android.widget.FrameLayout.LayoutParams(-1, -1))
+        setContentView(back)
+        window.decorView.viewTreeObserver.addOnGlobalFocusChangeListener { _, v ->
+            (v as? Tile)?.game?.let { back.show(it) }
+        }
 
         item("Continue playing") { showLocal("Continue playing") { Local.recent(this) } }
         item("Favorites") { showLocal("Favorites") { Local.favorites(this) } }
@@ -194,7 +198,7 @@ class GridActivity : AppCompatActivity() {
 
         override fun onBindViewHolder(holder: Holder, position: Int) {
             val g = games[position]
-            holder.tile.bind(g.name, g.coverUrl)
+            holder.tile.bind(g)
             holder.tile.setOnClickListener { openGame(g) }
             holder.tile.favoriteOnY({ g }) { local?.let { showLocal(heading.text.toString(), it) } }
             if (position > games.size - 15) grid.post { more() }

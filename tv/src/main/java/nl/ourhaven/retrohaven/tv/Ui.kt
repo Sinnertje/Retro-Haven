@@ -126,9 +126,12 @@ class Tile(c: Context, width: Int, height: Int) : LinearLayout(c) {
         tvFocus(1.08f)
     }
 
-    fun bind(name: String, cover: String?) {
-        title.text = name
-        val token = Store.token(context)
-        Img.load(image, cover, Store.base(context), token)
+    var game: Game? = null
+        private set
+
+    fun bind(g: Game) {
+        game = g
+        title.text = g.name
+        Img.load(image, g.coverUrl, Store.base(context), Store.token(context))
     }
 }
