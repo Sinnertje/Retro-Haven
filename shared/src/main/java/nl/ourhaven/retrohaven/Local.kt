@@ -62,6 +62,15 @@ object Local {
         write(c, "recent", list)
     }
 
+    /** Zet een (nieuwe) hoes bij een onthouden game, zonder de volgorde te veranderen. */
+    fun setCover(c: Context, id: Int, url: String) {
+        for (key in listOf("recent", "fav")) {
+            val list = read(c, key)
+            if (list.none { it.id == id }) continue
+            write(c, key, list.map { if (it.id == id) it.copy(coverUrl = url) else it })
+        }
+    }
+
     fun removeRecent(c: Context, id: Int) {
         val list = read(c, "recent")
         list.removeAll { it.id == id }

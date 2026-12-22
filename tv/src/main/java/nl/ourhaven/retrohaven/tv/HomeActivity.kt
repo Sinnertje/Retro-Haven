@@ -6,13 +6,14 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.view.Gravity
+import android.view.KeyEvent
 import android.view.View
-import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
+import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
 import nl.ourhaven.retrohaven.Api
 import nl.ourhaven.retrohaven.ApiException
@@ -34,6 +35,10 @@ class HomeActivity : AppCompatActivity() {
     private var shown = ""
     private var error = ""
     private var backdrop: Backdrop? = null
+    /** De smalle balk links; klapt uit zodra je erin staat. */
+    private var rail: LinearLayout? = null
+    private var lastContent: View? = null
+    private var coversChecked = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -45,6 +50,9 @@ class HomeActivity : AppCompatActivity() {
         window.decorView.viewTreeObserver.addOnGlobalFocusChangeListener { _, v ->
             val g = (v as? Tile)?.game ?: v?.tag as? Game
             if (g != null) backdrop?.show(g)
+            val inRail = v != null && v.parent === rail
+            if (!inRail) lastContent = v
+            openRail(inRail)
         }
         build()
         load()
@@ -55,8 +63,8 @@ class HomeActivity : AppCompatActivity() {
         if (Store.token(this) != null && shown != signature()) build()
     }
 
-    private fun signature() = Local.recent(this).joinToString { "${it.id}" } + "|" +
-        Local.favorites(this).joinToString { "${it.id}" } + "|" + added.size + "|" + platforms.size + "|" + error
+    private fun signature() = Local.recent(this).joinToString { "${it.id}:${it.coverUrl}" } + "|" +
+        Local.favorites(this).joinToString { "${it.id}:${it.coverUrl}" } + "|" + added.size + "|" + platforms.size + "|" + error
 
     private fun load() {
         val base = Store.base(this)
@@ -66,7 +74,7 @@ class HomeActivity : AppCompatActivity() {
             try {
                 val p = Api.platforms(base, token)
                 val a = Api.games(base, token, null, null, 0, 20, "", false, "created_at", "desc").items
-                main.post { platforms = p; added = a; build() }
+                main.post { platforms = p; added = a; build(); checkCovers() }
             } catch (e: ApiException) {
                 main.post {
                     if (e.code == 401 || e.code == 403) {
@@ -84,34 +92,34 @@ class HomeActivity : AppCompatActivity() {
         }
     }
 
+    /** Eén keer per start: haal de hoezen van verder spelen en favorieten opnieuw van de server. */
+    private fun checkCovers() {
+        if (coversChecked) return
+        coversChecked = true
+        val base = Store.base(this)
+        val token = Store.token(this) ?: return
+        val games = (Local.recent(this) + Local.favorites(this)).distinctBy { it.id }
+        io.execute {
+            val found = games.mapNotNull { g ->
+                val url = try { Api.cover(base, token, g.id) } catch (e: Exception) { null }
+                if (url != null && url != g.coverUrl) g.id to url else null
+            }
+            main.post {
+                if (isFinishing || found.isEmpty()) return@post
+                for ((id, url) in found) Local.setCover(this, id, url)
+                build()
+            }
+        }
+    }
+
     private fun build() {
         shown = signature()
         val col = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(40), dp(24), dp(40), dp(32))
+            setPadding(dp(84), dp(8), dp(32), dp(32))
             clipChildren = false
             clipToPadding = false
         }
-        val top = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-        top.addView(ImageView(this).apply { setImageResource(R.drawable.logo) }, LinearLayout.LayoutParams(dp(36), dp(36)).apply { marginEnd = dp(10) })
-        top.addView(label("RETRO HAVEN TV", 20f, Tv.CYAN, true).apply {
-            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-        })
-        fun tool(text: String, icon: Int, action: () -> Unit) {
-            val v = button(text, false, action)
-            v.margins(l = 8)
-            v.setCompoundDrawablesRelativeWithIntrinsicBounds(icon, 0, 0, 0)
-            v.compoundDrawablePadding = dp(6)
-            top.addView(v)
-        }
-        tool("Search", R.drawable.ic_search) { grid(search = true) }
-        tool("Systems", R.drawable.ic_systems) { grid() }
-        tool("Controller", R.drawable.ic_pad) { startActivity(Intent(this, PadActivity::class.java)) }
-        tool("Update", R.drawable.ic_update) { Updater.check(this) }
-        col.addView(top)
         if (error.isNotEmpty()) {
             col.addView(label(error, 14f, Tv.PINK).margins(t = 12))
             col.addView(button("Try again") { load() }.margins(t = 8))
@@ -137,13 +145,73 @@ class HomeActivity : AppCompatActivity() {
 
         val back = Backdrop(this)
         backdrop = back
-        back.addView(ScrollView(this).apply {
+        val scroll = ScrollView(this).apply {
             isFocusable = false
             addView(col)
-        }, FrameLayout.LayoutParams(-1, -1))
+        }
+        back.addView(scroll, FrameLayout.LayoutParams(-1, -1))
+        val home = first
+        back.addView(buildRail {
+            scroll.smoothScrollTo(0, 0)
+            home?.requestFocus()
+        }, FrameLayout.LayoutParams(dp(RAIL_CLOSED), -1))
         setContentView(back)
         (recent.firstOrNull() ?: added.firstOrNull())?.let { back.show(it) }
         first?.requestFocus()
+    }
+
+    private fun buildRail(home: () -> Unit): View {
+        val bar = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(8), dp(20), dp(8), dp(20))
+            setBackgroundColor((Tv.PANEL and 0x00FFFFFF) or (0xE6 shl 24))
+        }
+        bar.addView(ImageView(this).apply { setImageResource(R.drawable.logo) },
+            LinearLayout.LayoutParams(dp(36), dp(36)).apply { marginStart = dp(6) })
+        bar.addView(View(this), LinearLayout.LayoutParams(1, 0, 1f))
+        val items = ArrayList<View>()
+        fun tool(text: String, icon: Int, action: () -> Unit) {
+            val v = button("", false, action)
+            v.id = View.generateViewId()
+            v.tag = text
+            v.contentDescription = text
+            v.gravity = Gravity.START or Gravity.CENTER_VERTICAL
+            v.setPadding(dp(14), dp(10), dp(10), dp(10))
+            v.maxLines = 1
+            v.setCompoundDrawablesRelativeWithIntrinsicBounds(icon, 0, 0, 0)
+            v.compoundDrawablePadding = dp(12)
+            v.margins(t = 8, w = -1)
+            // Naar rechts: terug naar waar je was.
+            v.setOnKeyListener { _, code, e ->
+                val back = lastContent
+                if (code != KeyEvent.KEYCODE_DPAD_RIGHT || back == null || !back.isAttachedToWindow) return@setOnKeyListener false
+                if (e.action == KeyEvent.ACTION_DOWN) back.requestFocus()
+                true
+            }
+            bar.addView(v)
+            items.add(v)
+        }
+        tool("Home", R.drawable.ic_home, home)
+        tool("Search", R.drawable.ic_search) { grid(search = true) }
+        tool("Systems", R.drawable.ic_systems) { grid() }
+        tool("Controller", R.drawable.ic_pad) { startActivity(Intent(this, PadActivity::class.java)) }
+        tool("Update", R.drawable.ic_update) { Updater.check(this) }
+        items.first().nextFocusUpId = items.first().id
+        items.last().nextFocusDownId = items.last().id
+        bar.addView(View(this), LinearLayout.LayoutParams(1, 0, 1f))
+        rail = bar
+        return bar
+    }
+
+    private fun openRail(open: Boolean) {
+        val bar = rail ?: return
+        val width = dp(if (open) RAIL_OPEN else RAIL_CLOSED)
+        if (bar.layoutParams.width == width) return
+        for (i in 0 until bar.childCount) {
+            val v = bar.getChildAt(i) as? TextView ?: continue
+            v.text = if (open) v.tag as String else ""
+        }
+        bar.layoutParams = bar.layoutParams.apply { this.width = width }
     }
 
     private fun grid(platformId: Int = -1, search: Boolean = false) {
@@ -260,5 +328,10 @@ class HomeActivity : AppCompatActivity() {
         }
         col.addView(scroller(line))
         return first
+    }
+
+    private companion object {
+        const val RAIL_CLOSED = 64
+        const val RAIL_OPEN = 180
     }
 }
