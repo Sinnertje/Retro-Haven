@@ -28,7 +28,8 @@ object Settings {
             .setMessage(
                 "System artwork: Art Book Next for ES-DE by anthonycaccese.\n" +
                     "Outline System Artwork by Joppa Fallston, inspired by denizonm.\n" +
-                    "License: CC BY-NC-SA 2.0 (non-commercial). Images resized."
+                    "License: CC BY-NC-SA 2.0 (non-commercial). Images resized.\n\n" +
+                    "Full screen system pictures (loaded from your own server): Colorfully Details by Jamesinorbit and Viking."
             )
             .setPositiveButton("Close", null)
             .show()

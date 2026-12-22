@@ -72,8 +72,14 @@ class HomeActivity : AppCompatActivity() {
         if (c != null) scroll.post { scroll.smoothScrollTo(0, if (top) 0 else c.bottom) }
     }
 
+    override fun onStop() {
+        super.onStop()
+        systems?.release()
+    }
+
     override fun onResume() {
         super.onResume()
+        systems?.invalidate()
         if (Store.token(this) != null && shown != signature()) build()
     }
 
