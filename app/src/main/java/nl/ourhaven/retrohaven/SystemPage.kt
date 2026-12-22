@@ -3,6 +3,10 @@ package nl.ourhaven.retrohaven
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Color
+import android.graphics.RectF
+import android.graphics.Rect
+import android.graphics.Paint
+import android.graphics.Canvas
 import android.graphics.Typeface
 import android.view.Gravity
 import android.view.ViewGroup
@@ -58,9 +62,42 @@ class SystemPage(context: Context) : FrameLayout(context) {
         return Bitmap.createBitmap(bmp, x, y, w, 1)
     }
 
+    /** Icoon en naam, alleen te zien zolang (of als) er geen plaat is. */
+    private lateinit var fallback: LinearLayout
+    private val edgePaint = Paint(Paint.FILTER_BITMAP_FLAG)
+    private val from = Rect()
+    private val to = RectF()
+
+    /**
+     * Past de plaat niet precies (bijvoorbeeld uitgeklapt op een Fold), dan worden de buitenste beeldlijnen
+     * doorgetrokken tot de schermrand, zodat het een vlak zonder naden blijft.
+     */
+    override fun dispatchDraw(canvas: Canvas) {
+        val bmp = art
+        if (bmp != null && picture.scaleType == ImageView.ScaleType.FIT_CENTER) {
+            val scale = minOf(width.toFloat() / bmp.width, height.toFloat() / bmp.height)
+            val left = (width - bmp.width * scale) / 2f
+            val top = (height - bmp.height * scale) / 2f
+            fun stretch(x: Int, y: Int, w: Int, h: Int, l: Float, t: Float, r: Float, b: Float) {
+                from.set(x, y, x + w, y + h)
+                to.set(l, t, r, b)
+                canvas.drawBitmap(bmp, from, to, edgePaint)
+            }
+            if (left > 0.5f) {
+                stretch(1, 0, 1, bmp.height, 0f, top, left + 1f, height - top)
+                stretch(bmp.width - 2, 0, 1, bmp.height, width - left - 1f, top, width.toFloat(), height - top)
+            }
+            if (top > 0.5f) {
+                stretch(0, 1, bmp.width, 1, left, 0f, width - left, top + 1f)
+                stretch(0, bmp.height - 2, bmp.width, 1, left, height - top - 1f, width - left, height.toFloat())
+            }
+        }
+        super.dispatchDraw(canvas)
+    }
+
     init {
         layoutParams = RecyclerView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
-        val fallback = LinearLayout(context).apply {
+        fallback = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
             setPadding(context.dp(24), 0, context.dp(24), 0)
@@ -94,6 +131,10 @@ class SystemPage(context: Context) : FrameLayout(context) {
         count.text = "${p.count} ${T.unit()}  \u2022  ${position + 1} / $total$hint"
         wanted = ""
         picture.setImageDrawable(null)
+        art = null
+        slice = null
+        lower = null
+        fallback.visibility = VISIBLE
         load()
     }
 
@@ -136,6 +177,7 @@ class SystemPage(context: Context) : FrameLayout(context) {
             topColor = bmp.getPixel(2, 2)
             bottomColor = bmp.getPixel(2, bmp.height - 3)
             picture.setImageBitmap(bmp)
+            fallback.visibility = GONE
             art = bmp
             onColor?.invoke()
         }
