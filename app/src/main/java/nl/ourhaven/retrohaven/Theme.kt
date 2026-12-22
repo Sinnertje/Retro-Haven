@@ -171,6 +171,7 @@ object Themes {
 
     /** Vult C met de kleuren van het gekozen thema. */
     fun load(c: Context) {
+        Img.placeholder = { ShimmerDrawable() }
         val p = current(c)
         C.BG = p.bg; C.CARD = p.card; C.TEXT = p.text; C.MUTED = p.muted; C.ORANGE = p.accent
         C.YELLOW = p.star; C.ERROR = p.error; C.ACCENTS = p.accents; C.BAR = p.bar; C.CHIP = p.chip
@@ -198,7 +199,6 @@ object Themes {
     }
 }
 
-fun Context.dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
 
 fun blend(a: Int, b: Int, t: Float): Int {
     val r = (Color.red(a) * t + Color.red(b) * (1 - t)).toInt()
@@ -357,7 +357,7 @@ object T {
 }
 
 /** Grijs blokje met een zacht glanzend streepje, tot een hoesje of plaatje is binnengekomen. */
-class ShimmerDrawable : Drawable() {
+class ShimmerDrawable : Drawable(), LoadingDrawable {
     private val base = Paint().apply { color = blend(C.TEXT, C.CARD, 0.09f) }
     private val hi = Paint()
 

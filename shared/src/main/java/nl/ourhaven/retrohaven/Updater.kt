@@ -29,6 +29,9 @@ object Updater {
 
     private class Release(val build: Long, val url: String, val size: Long)
 
+    /** De TV-app heeft een eigen vaste release (tag "tv"), de telefoon-app de genummerde releases. */
+    private fun isTv(c: Context) = c.packageName.endsWith(".tv")
+
     fun installedBuild(c: Context): Long {
         val pi = c.packageManager.getPackageInfo(c.packageName, 0)
         return if (Build.VERSION.SDK_INT >= 28) {
@@ -46,7 +49,7 @@ object Updater {
         Toast.makeText(a, "Checking for updates...", Toast.LENGTH_SHORT).show()
         io.execute {
             try {
-                val r = latest()
+                val r = if (isTv(a)) latestTv() else latest()
                 main.post { if (!a.isFinishing) show(a, r) }
             } catch (e: Exception) {
                 main.post { if (!a.isFinishing) Toast.makeText(a, "Couldn't check for updates: ${e.message}", Toast.LENGTH_LONG).show() }
@@ -72,13 +75,30 @@ object Updater {
             val assets = o.getJSONArray("assets")
             for (i in 0 until assets.length()) {
                 val a = assets.getJSONObject(i)
-                if (a.optString("name").endsWith(".apk")) {
+                if (a.optString("name") == "RetroHaven.apk") {
                     best = Release(n, a.getString("browser_download_url"), a.optLong("size", 0L))
                     break
                 }
             }
         }
         return best ?: throw Exception("No release with an APK found")
+    }
+
+    private fun latestTv(): Release {
+        val c = URL("https://api.github.com/repos/$REPO/releases/tags/tv").openConnection() as HttpURLConnection
+        c.connectTimeout = 15000
+        c.readTimeout = 20000
+        c.setRequestProperty("Accept", "application/vnd.github+json")
+        c.setRequestProperty("User-Agent", "RetroHaven")
+        if (c.responseCode != 200) throw Exception("GitHub answered ${c.responseCode}")
+        val o = JSONObject(c.inputStream.bufferedReader().use { it.readText() })
+        val n = o.optString("name").substringAfterLast(' ').toLongOrNull() ?: throw Exception("No build number found")
+        val assets = o.getJSONArray("assets")
+        for (i in 0 until assets.length()) {
+            val a = assets.getJSONObject(i)
+            if (a.optString("name") == "RetroHavenTV.apk") return Release(n, a.getString("browser_download_url"), a.optLong("size", 0L))
+        }
+        throw Exception("No TV APK found")
     }
 
     private fun mb(bytes: Long) = String.format(java.util.Locale.US, "%.1f MB", bytes / 1048576.0)
@@ -107,7 +127,12 @@ object Updater {
                 .setTitle("One-time permission")
                 .setMessage("To install updates, Android needs your OK for Retro Haven to install apps. Tap Settings, switch it on, then come back and check for updates again.")
                 .setPositiveButton("Settings") { _, _ ->
-                    a.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${a.packageName}")))
+                    try {
+                        a.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${a.packageName}")))
+                    } catch (e: Exception) {
+                        // Sommige TV-boxen hebben dat scherm niet: dan de beveiligingsinstellingen.
+                        a.startActivity(Intent(Settings.ACTION_SECURITY_SETTINGS))
+                    }
                 }
                 .setNegativeButton("Cancel", null)
                 .show()

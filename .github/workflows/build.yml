@@ -24,12 +24,16 @@ jobs:
         run: ./gradlew assembleRelease --stacktrace -PbuildNumber=${{ github.run_number }}
 
       - name: Hernoem APK
-        run: cp app/build/outputs/apk/release/app-release.apk RetroHaven.apk
+        run: |
+          cp app/build/outputs/apk/release/app-release.apk RetroHaven.apk
+          cp tv/build/outputs/apk/release/tv-release.apk RetroHavenTV.apk
 
       - uses: actions/upload-artifact@v4
         with:
           name: RetroHaven
-          path: RetroHaven.apk
+          path: |
+            RetroHaven.apk
+            RetroHavenTV.apk
 
       - name: Release maken
         uses: softprops/action-gh-release@v2
@@ -38,6 +42,17 @@ jobs:
           target_commitish: ${{ github.sha }}
           name: Retro Haven build ${{ github.run_number }}
           files: RetroHaven.apk
+
+      # Vaste release "tv": de downloadlink blijft zo altijd dezelfde.
+      - name: TV-release bijwerken
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: tv
+          target_commitish: ${{ github.sha }}
+          name: Retro Haven TV build ${{ github.run_number }}
+          prerelease: true
+          make_latest: false
+          files: RetroHavenTV.apk
 
       - name: Pushover melding
         if: always()

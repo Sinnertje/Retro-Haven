@@ -1,0 +1,482 @@
+package nl.ourhaven.retrohaven.tv
+
+import android.annotation.SuppressLint
+import android.graphics.Bitmap
+import android.graphics.Color
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.view.Gravity
+import android.view.InputDevice
+import android.view.KeyEvent
+import android.view.MotionEvent
+import android.view.View
+import android.view.WindowManager
+import android.webkit.WebChromeClient
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
+import android.webkit.WebSettings
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.Toast
+import androidx.activity.OnBackPressedCallback
+import androidx.appcompat.app.AppCompatActivity
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import nl.ourhaven.retrohaven.Game
+import nl.ourhaven.retrohaven.Local
+import nl.ourhaven.retrohaven.Play
+import nl.ourhaven.retrohaven.Store
+import nl.ourhaven.retrohaven.dp
+import java.net.HttpURLConnection
+import java.net.URL
+import kotlin.math.abs
+import kotlin.math.max
+
+/**
+ * Speelt een spel in de speler van RomM (EmulatorJS). De app leest zelf de controllers uit en geeft
+ * de knoppen door aan de emulator, zodat instellen en twee spelers altijd hetzelfde werken.
+ */
+class PlayerActivity : AppCompatActivity() {
+    private lateinit var web: WebView
+    private lateinit var loading: View
+    private lateinit var menu: View
+    private lateinit var resume: View
+    private val main = Handler(Looper.getMainLooper())
+    private var romId = -1
+    private var running = false
+    private var playScript: String? = null
+    private var reloaded = false
+    private var resumeUrl: String? = null
+    private var resumeData: ByteArray? = null
+    private var resumeUntil = Long.MAX_VALUE
+    private var fast = false
+    private var quitting = false
+    private var startedAt = 0L
+    private var tickStart = 0L
+    private var game: Game? = null
+    /** Systemen met een analoge stick; bij de rest werkt de stick als kruis. */
+    private var analog = false
+
+    private val players = HashMap<Int, Int>()
+    private val keys = Array(2) { HashSet<Int>() }
+    private val axes = Array(2) { HashMap<Int, Int>() }
+    private val sent = Array(2) { HashMap<Int, Int>() }
+
+    @SuppressLint("SetJavaScriptEnabled")
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        val base = Store.base(this)
+        val token = Store.token(this)
+        romId = intent.getIntExtra("romId", -1)
+        if (token == null || romId < 0) {
+            finish()
+            return
+        }
+        val name = intent.getStringExtra("name") ?: ""
+        resumeUrl = intent.getStringExtra("stateUrl")
+        val host = java.net.URI(base).host
+        val pid = intent.getIntExtra("pid", -1)
+        val old = (Local.recent(this) + Local.favorites(this)).firstOrNull { it.id == romId }
+        game = Game(romId, name, old?.coverUrl, pid)
+
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        val root = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
+        web = WebView(this).apply {
+            setBackgroundColor(Color.BLACK)
+            isFocusable = false
+        }
+        root.addView(web, FrameLayout.LayoutParams(-1, -1))
+        loading = label("Loading $name...", 20f).apply {
+            gravity = Gravity.CENTER
+            setBackgroundColor(Tv.BG)
+        }
+        root.addView(loading, FrameLayout.LayoutParams(-1, -1))
+        menu = buildMenu()
+        root.addView(menu, FrameLayout.LayoutParams(-1, -1))
+        setContentView(root)
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        WindowInsetsControllerCompat(window, root).hide(WindowInsetsCompat.Type.systemBars())
+
+        web.settings.apply {
+            javaScriptEnabled = true
+            domStorageEnabled = true
+            mediaPlaybackRequiresUserGesture = false
+            cacheMode = WebSettings.LOAD_DEFAULT
+            useWideViewPort = true
+            loadWithOverviewMode = true
+            mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+        }
+        web.webChromeClient = WebChromeClient()
+        web.webViewClient = object : WebViewClient() {
+            override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
+                view.evaluateJavascript(NO_WEB_GAMEPADS, null)
+            }
+
+            override fun onPageFinished(view: WebView, url: String?) {
+                if (url == null || !url.contains("/ejs")) return
+                val script = playScript
+                if (script != null && !reloaded) {
+                    view.evaluateJavascript(script) { r ->
+                        reloaded = true
+                        if (r?.contains("changed") == true) view.reload() else onPageFinished(view, url)
+                    }
+                    return
+                }
+                view.evaluateJavascript(NO_WEB_GAMEPADS, null)
+                pressPlay()
+            }
+
+            override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
+                if (request.method != "GET") return null
+                var u = request.url
+                if (u.scheme != "https" || u.host != host) return null
+                // Start je vanaf een gekozen stand, dan krijgt RomM die stand.
+                val wanted = resumeUrl
+                if (wanted != null && System.currentTimeMillis() < resumeUntil &&
+                    Regex("/api/states/\\d+/content").matches(u.path ?: "")) u = android.net.Uri.parse(wanted)
+                return try {
+                    val c = URL(u.toString()).openConnection() as HttpURLConnection
+                    c.connectTimeout = 15000
+                    c.readTimeout = 60000
+                    for ((k, v) in request.requestHeaders) {
+                        if (k.equals("Authorization", true) || k.equals("Accept-Encoding", true)) continue
+                        c.setRequestProperty(k, v)
+                    }
+                    c.setRequestProperty("Authorization", "Bearer $token")
+                    val code = c.responseCode
+                    if (code in 300..399) return null
+                    val stream = if (code < 400) c.inputStream else (c.errorStream ?: return null)
+                    val ct = c.contentType ?: "application/octet-stream"
+                    val enc = Regex("charset=([^;]+)", RegexOption.IGNORE_CASE).find(ct)?.groupValues?.get(1)?.trim()
+                    val skip = setOf("content-type", "content-encoding", "content-length", "transfer-encoding", "set-cookie")
+                    val headers = HashMap<String, String>()
+                    for ((k, v) in c.headerFields) {
+                        if (k == null || v == null || k.lowercase() in skip) continue
+                        headers[k] = v.joinToString(",")
+                    }
+                    val reason = c.responseMessage?.takeIf { it.isNotBlank() } ?: "OK"
+                    WebResourceResponse(ct.substringBefore(';').trim(), enc, code, reason, headers, stream)
+                } catch (e: Exception) {
+                    null
+                }
+            }
+        }
+
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                when {
+                    menu.visibility == View.VISIBLE -> hideMenu()
+                    !running -> finish()
+                    else -> showMenu()
+                }
+            }
+        })
+
+        Thread {
+            val core = intent.getStringExtra("stateCore")?.takeIf { it.isNotBlank() }
+            val options = Play.load(base, token, romId)
+            val script = options?.let { Play.script(this, romId, it, core) }
+            resumeData = resumeUrl?.let { url ->
+                try {
+                    val c = URL(url).openConnection() as HttpURLConnection
+                    c.connectTimeout = 15000
+                    c.readTimeout = 60000
+                    c.setRequestProperty("Authorization", "Bearer $token")
+                    if (c.responseCode in 200..299) c.inputStream.use { it.readBytes() } else null
+                } catch (e: Exception) {
+                    null
+                }
+            }
+            main.post {
+                if (isFinishing) return@post
+                analog = options?.slug?.lowercase() in setOf("n64", "psx", "ps", "psp", "ngc")
+                playScript = script
+                startedAt = System.currentTimeMillis()
+                web.loadUrl("$base/rom/$romId/ejs")
+                main.postDelayed(watch, 1000)
+            }
+        }.start()
+
+        game?.let {
+            Local.addRecent(this, it)
+            if (Local.statusOf(this, romId) == 0) Local.setStatus(this, it, 2)
+        }
+    }
+
+    /** Drukt op de Play-knop van RomM. */
+    private fun pressPlay() {
+        web.evaluateJavascript(
+            """
+            (function() {
+              if (window.__retroAutoPlay) clearInterval(window.__retroAutoPlay);
+              var tries = 0;
+              window.__retroAutoPlay = setInterval(function() {
+                tries++;
+                var btns = document.querySelectorAll('button');
+                for (var i = 0; i < btns.length; i++) {
+                  if ((btns[i].innerText || '').trim().toLowerCase() === 'play') { btns[i].click(); clearInterval(window.__retroAutoPlay); return; }
+                }
+                if (tries > 60) clearInterval(window.__retroAutoPlay);
+              }, 500);
+            })();
+            """.trimIndent(), null
+        )
+    }
+
+    /** Wacht tot het spel draait; dan verdwijnt het laadscherm. */
+    private val watch = object : Runnable {
+        override fun run() {
+            if (running || isFinishing) return
+            web.evaluateJavascript("(function(){var e=window.EJS_emulator;return !!(e && e.started);})()") { r ->
+                if (r == "true") {
+                    running = true
+                    loading.visibility = View.GONE
+                    tickStart = System.currentTimeMillis()
+                    web.evaluateJavascript(HIDE_TOUCH, null)
+                    web.evaluateJavascript(NO_WEB_GAMEPADS, null)
+                    applyResume()
+                } else {
+                    // Na een minuut toch het scherm van RomM laten zien, met een eventuele foutmelding.
+                    if (System.currentTimeMillis() - startedAt > 60000) loading.visibility = View.GONE
+                    main.postDelayed(this, 700)
+                }
+            }
+        }
+    }
+
+    private fun applyResume() {
+        if (resumeUrl == null) return
+        val data = resumeData
+        if (data == null) {
+            Toast.makeText(this, "Couldn't download that state", Toast.LENGTH_LONG).show()
+            return
+        }
+        resumeUntil = System.currentTimeMillis() + 6000
+        val b64 = android.util.Base64.encodeToString(data, android.util.Base64.NO_WRAP)
+        main.postDelayed({
+            web.evaluateJavascript(
+                "(function(){try{var b=atob('$b64');var u=new Uint8Array(b.length);for(var i=0;i<b.length;i++)u[i]=b.charCodeAt(i);EJS_emulator.gameManager.loadState(u);return 'ok';}catch(e){return 'err';}})();"
+            ) { r ->
+                Toast.makeText(this, if (r?.contains("ok") == true) "Continued from your state" else "Couldn't load that state", Toast.LENGTH_SHORT).show()
+            }
+        }, 2500)
+    }
+
+    // ---------- controllers ----------
+
+    /** Speler 1 is de eerste controller waarop je drukt, speler 2 de volgende. */
+    private fun player(d: InputDevice?): Int {
+        if (d == null || !Pad.isGamepad(d)) return 0
+        players[d.id]?.let { return it }
+        val present = InputDevice.getDeviceIds().toSet()
+        players.keys.retainAll(present)
+        val n = if (0 !in players.values) 0 else 1
+        players[d.id] = n
+        if (n == 1) Toast.makeText(this, "Player 2 joined", Toast.LENGTH_SHORT).show()
+        return n
+    }
+
+    override fun dispatchKeyEvent(e: KeyEvent): Boolean {
+        if (menu.visibility == View.VISIBLE) return super.dispatchKeyEvent(e)
+        val gamepad = Pad.isGamepad(e.device)
+        // De Terug-knop van de afstandsbediening opent het menu; op sommige controllers is Terug de Select-knop.
+        val index = if (e.keyCode == KeyEvent.KEYCODE_BACK) {
+            if (gamepad) 2 else null
+        } else Pad.map(this, e.device)[e.keyCode]
+        if (index == null) return super.dispatchKeyEvent(e)
+        if (!running) {
+            // Start het spel niet vanzelf, dan drukt de onderste knop opnieuw op Play.
+            if (e.action == KeyEvent.ACTION_UP && index == 0) pressPlay()
+            return true
+        }
+        val p = player(e.device)
+        if (e.action == KeyEvent.ACTION_DOWN) {
+            if (e.repeatCount > 0) return true
+            keys[p].add(index)
+        } else {
+            keys[p].remove(index)
+        }
+        update(p, index)
+        if (keys[p].containsAll(Pad.COMBOS[Pad.combo(this)].second)) showMenu()
+        return true
+    }
+
+    override fun dispatchGenericMotionEvent(e: MotionEvent): Boolean {
+        if (menu.visibility == View.VISIBLE || !running ||
+            e.source and InputDevice.SOURCE_JOYSTICK != InputDevice.SOURCE_JOYSTICK ||
+            e.action != MotionEvent.ACTION_MOVE
+        ) return super.dispatchGenericMotionEvent(e)
+        val p = player(e.device)
+        val x = e.getAxisValue(MotionEvent.AXIS_X)
+        val y = e.getAxisValue(MotionEvent.AXIS_Y)
+        val hx = e.getAxisValue(MotionEvent.AXIS_HAT_X)
+        val hy = e.getAxisValue(MotionEvent.AXIS_HAT_Y)
+        val stick = !analog
+        set(p, 4, if (hy < -0.5f || (stick && y < -0.5f)) 1 else 0)
+        set(p, 5, if (hy > 0.5f || (stick && y > 0.5f)) 1 else 0)
+        set(p, 6, if (hx < -0.5f || (stick && x < -0.5f)) 1 else 0)
+        set(p, 7, if (hx > 0.5f || (stick && x > 0.5f)) 1 else 0)
+        if (analog) {
+            stick(p, 16, x)
+            stick(p, 18, y)
+        }
+        stick(p, 20, e.getAxisValue(MotionEvent.AXIS_Z))
+        stick(p, 22, e.getAxisValue(MotionEvent.AXIS_RZ))
+        val lt = max(e.getAxisValue(MotionEvent.AXIS_LTRIGGER), e.getAxisValue(MotionEvent.AXIS_BRAKE))
+        val rt = max(e.getAxisValue(MotionEvent.AXIS_RTRIGGER), e.getAxisValue(MotionEvent.AXIS_GAS))
+        set(p, 12, if (lt > 0.4f) 1 else 0)
+        set(p, 13, if (rt > 0.4f) 1 else 0)
+        return true
+    }
+
+    /** Een analoge as: plus is nummer first, min is first + 1. */
+    private fun stick(p: Int, first: Int, v: Float) {
+        val value = if (abs(v) < 0.15f) 0 else (v * 32767).toInt().coerceIn(-32767, 32767)
+        set(p, first, if (value > 0) value else 0)
+        set(p, first + 1, if (value < 0) -value else 0)
+    }
+
+    private fun set(p: Int, index: Int, value: Int) {
+        if ((axes[p][index] ?: 0) == value) return
+        axes[p][index] = value
+        update(p, index)
+    }
+
+    /** Stuurt de knop door als er iets veranderde (knop of as). */
+    private fun update(p: Int, index: Int) {
+        val value = if (index in keys[p]) 1 else axes[p][index] ?: 0
+        if ((sent[p][index] ?: 0) == value) return
+        sent[p][index] = value
+        web.evaluateJavascript("try{EJS_emulator.gameManager.simulateInput($p,$index,$value);}catch(e){}", null)
+    }
+
+    private fun releaseAll() {
+        for (p in 0..1) {
+            keys[p].clear()
+            axes[p].clear()
+            for (i in sent[p].keys.toList()) update(p, i)
+        }
+    }
+
+    // ---------- menu ----------
+
+    private fun buildMenu(): View {
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = box(Tv.PANEL, 16)
+            setPadding(dp(24), dp(20), dp(24), dp(20))
+        }
+        card.addView(label("Paused", 20f, Tv.TEXT, true).margins(b = 8))
+        fun add(text: String, primary: Boolean = false, action: () -> Unit): View {
+            val b = button(text, primary, action).margins(t = 8, w = -1)
+            card.addView(b)
+            return b
+        }
+        resume = add("Resume", true) { hideMenu() }
+        add("Save state") { emulator("['save state','savestate']", "Saving state") }
+        add("Load latest state") {
+            emulator("['load latest','load state','loadstate']", "Loading latest state")
+            hideMenu()
+        }
+        add("Fast forward on/off") {
+            fast = !fast
+            web.evaluateJavascript(
+                "try{var g=EJS_emulator.gameManager;if(g.setFastForwardRatio)g.setFastForwardRatio(3);g.toggleFastForward(${if (fast) 1 else 0});}catch(e){}", null
+            )
+            hideMenu()
+        }
+        add("Quit game") { quit() }
+        return FrameLayout(this).apply {
+            setBackgroundColor(Color.argb(170, 0, 0, 0))
+            isClickable = true
+            visibility = View.GONE
+            addView(card, FrameLayout.LayoutParams(dp(300), -2, Gravity.CENTER))
+        }
+    }
+
+    private fun showMenu() {
+        releaseAll()
+        pause(true)
+        menu.visibility = View.VISIBLE
+        resume.requestFocus()
+    }
+
+    private fun hideMenu() {
+        menu.visibility = View.GONE
+        pause(false)
+    }
+
+    private fun pause(p: Boolean) {
+        web.evaluateJavascript(
+            "try{var e=window.EJS_emulator;if($p){if(e.pause)e.pause(true);}else{if(e.play)e.play(true);}}catch(x){}", null
+        )
+    }
+
+    /** Drukt op de knop Save State of Load State van de speler zelf, zodat de stand ook op de server komt. */
+    private fun emulator(wants: String, okText: String, done: ((Boolean) -> Unit)? = null) {
+        web.evaluateJavascript(
+            """
+            (function(wants) {
+              function norm(s) { return (s || '').toLowerCase().replace(/\s+/g, ' ').trim(); }
+              var all = document.querySelectorAll('button,[role=button],.ejs_menu_button,[data-btn]');
+              for (var w = 0; w < wants.length; w++) {
+                for (var i = 0; i < all.length; i++) {
+                  var el = all[i];
+                  var t = norm(el.innerText || el.textContent) + ' ' + norm(el.getAttribute('title')) + ' ' +
+                          norm(el.getAttribute('aria-label')) + ' ' + norm(el.getAttribute('data-btn'));
+                  if (t.indexOf(wants[w]) >= 0) { el.click(); return 'ok'; }
+                }
+              }
+              return 'none';
+            })($wants);
+            """.trimIndent()
+        ) { r ->
+            val ok = r?.contains("ok") == true
+            Toast.makeText(this, if (ok) okText else "That didn't work for this game", Toast.LENGTH_SHORT).show()
+            done?.invoke(ok)
+        }
+    }
+
+    /** Bewaart eerst een stand en sluit dan af. */
+    private fun quit() {
+        if (quitting) return
+        quitting = true
+        emulator("['save state','savestate']", "Saving state...") { ok ->
+            if (ok) main.postDelayed({ finish() }, 1500) else finish()
+        }
+    }
+
+    override fun onPause() {
+        super.onPause()
+        val g = game
+        if (tickStart > 0L && g != null) Local.addPlayTime(this, g, System.currentTimeMillis() - tickStart)
+        tickStart = 0L
+        if (::web.isInitialized) web.onPause()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (::web.isInitialized) web.onResume()
+        if (running) tickStart = System.currentTimeMillis()
+    }
+
+    override fun onDestroy() {
+        main.removeCallbacksAndMessages(null)
+        if (::web.isInitialized) {
+            web.stopLoading()
+            web.destroy()
+        }
+        super.onDestroy()
+    }
+
+    private companion object {
+        /** De app geeft de knoppen zelf door; anders zou elke druk dubbel tellen. */
+        const val NO_WEB_GAMEPADS = "try{navigator.getGamepads=function(){return [];};}catch(e){}"
+
+        const val HIDE_TOUCH = "(function(){var s=document.createElement('style');s.textContent='.ejs_virtualGamepad_parent,.ejs_virtualGamepad_open,.ejs_menu_bar{display:none !important;}';document.head.appendChild(s);})();"
+    }
+}

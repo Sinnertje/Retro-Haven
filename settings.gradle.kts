@@ -14,3 +14,4 @@ dependencyResolutionManagement {
 }
 rootProject.name = "RetroHaven"
 include(":app")
+include(":tv")

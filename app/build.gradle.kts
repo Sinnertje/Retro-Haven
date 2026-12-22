@@ -16,6 +16,9 @@ android {
         versionName = "0.17.0"
     }
 
+    // Code die de telefoon-app en de TV-app delen.
+    sourceSets["main"].java.srcDir("../shared/src/main/java")
+
     // Vaste (openbare) sleutel, zodat nieuwe builds over de oude heen te installeren zijn.
     signingConfigs {
         create("fixed") {

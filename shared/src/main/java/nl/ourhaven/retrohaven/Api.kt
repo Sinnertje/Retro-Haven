@@ -328,6 +328,9 @@ object Img {
     private val pool = Executors.newFixedThreadPool(4)
     private val main = Handler(Looper.getMainLooper())
 
+    /** Elke app kiest zelf wat er staat zolang een hoesje laadt. */
+    var placeholder: (() -> android.graphics.drawable.Drawable)? = null
+
     /** Haalt een plaatje direct op (alleen vanaf een achtergrond-draad gebruiken), verkleind tot maxPx. */
     fun fetch(url: String?, base: String, token: String?, maxPx: Int): Bitmap? {
         if (url == null) return null
@@ -388,10 +391,10 @@ object Img {
     fun load(view: ImageView, url: String?, base: String, token: String?) {
         view.tag = url
         view.setImageDrawable(null)
-        if (view.background is ShimmerDrawable) view.background = null
+        if (view.background is LoadingDrawable) view.background = null
         if (url == null) return
         cache.get(url)?.let { view.setImageBitmap(it); return }
-        if (view.background == null) view.background = ShimmerDrawable()
+        if (view.background == null) view.background = placeholder?.invoke()
         pool.execute {
             val bmp = try {
                 val c = URL(url).openConnection() as HttpURLConnection
@@ -405,7 +408,7 @@ object Img {
             main.post {
                 if (bmp != null) cache.put(url, bmp)
                 if (view.tag == url) {
-                    if (view.background is ShimmerDrawable) view.background = null
+                    if (view.background is LoadingDrawable) view.background = null
                     if (bmp != null) {
                         val d = BitmapDrawable(view.resources, bmp)
                         d.alpha = 0
