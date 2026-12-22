@@ -89,6 +89,12 @@ class LibraryActivity : AppCompatActivity() {
     private lateinit var spinner: ProgressBar
     private lateinit var statusText: TextView
     private lateinit var topBar: LinearLayout
+    private lateinit var rootBox: LinearLayout
+    private lateinit var listFrame: FrameLayout
+    private lateinit var tabBar: LinearLayout
+    private lateinit var gearBtn: TextView
+    /** Het systemenscherm van Console Pictures: de plaat vult het hele scherm. */
+    private var pictureHome = false
     private lateinit var headerBox: LinearLayout
     private lateinit var heroCard: FrameLayout
     private lateinit var heroList: RecyclerView
@@ -165,6 +171,9 @@ class LibraryActivity : AppCompatActivity() {
             adapter = pageAdapter
             overScrollMode = View.OVER_SCROLL_NEVER
             PagerSnapHelper().attachToRecyclerView(this)
+            addOnScrollListener(object : RecyclerView.OnScrollListener() {
+                override fun onScrolled(rv: RecyclerView, dx: Int, dy: Int) = updateHomeColor()
+            })
         }
     }
     private val gameAdapter = GameAdapter()
@@ -189,6 +198,7 @@ class LibraryActivity : AppCompatActivity() {
         railTab = if (Local.recent(this).isEmpty()) 1 else 0
 
         val root = LinearLayout(this).apply {
+            rootBox = this
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(C.BG)
         }
@@ -238,6 +248,7 @@ class LibraryActivity : AppCompatActivity() {
         topBar.addView(title)
         topBar.addView(dice)
         topBar.addView(logout)
+        gearBtn = logout
 
         // ---- zoekveld ----
         search = EditText(this).apply {
@@ -398,6 +409,12 @@ class LibraryActivity : AppCompatActivity() {
             addOnScrollListener(object : RecyclerView.OnScrollListener() {
                 override fun onScrolled(rv: RecyclerView, dx: Int, dy: Int) {
                     val off = rv.computeVerticalScrollOffset()
+                    if (pictureHome) {
+                        val a = (1f - off / dp(120).toFloat()).coerceIn(0f, 1f)
+                        topBar.alpha = a
+                        topBar.visibility = if (a == 0f) View.INVISIBLE else View.VISIBLE
+                        return
+                    }
                     if (!headerCompact && off > dp(140)) setHeaderCompact(true)
                     else if (headerCompact && off < dp(24)) setHeaderCompact(false)
                     if (dy <= 0 || (mode != Mode.GAMES && mode != Mode.SEARCH)) return
@@ -432,7 +449,7 @@ class LibraryActivity : AppCompatActivity() {
                 true
             }
         }
-        val listFrame = FrameLayout(this).apply {
+        listFrame = FrameLayout(this).apply {
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
             addView(recycler)
             addView(letterBar)
@@ -445,6 +462,7 @@ class LibraryActivity : AppCompatActivity() {
             elevation = dp(12).toFloat()
             setPadding(dp(8), dp(6), dp(8), dp(6))
         }
+        tabBar = tabs
         fun tab(m: Mode, kind: Int, label: String, action: () -> Unit) {
             val icon = NavIcon(this, kind)
             tabIcons[m] = icon
@@ -466,8 +484,16 @@ class LibraryActivity : AppCompatActivity() {
                 gravity = Gravity.CENTER_HORIZONTAL
                 layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
                 setPadding(0, dp(4), 0, dp(2))
-                addView(pill)
-                addView(tv)
+                if (C.PICTURES) {
+                    // Alleen tekst, net als het menu in de tv-app.
+                    tv.textSize = 14f
+                    tv.setShadowLayer(dp(4).toFloat(), 0f, 1f, Color.argb(150, 0, 0, 0))
+                    tv.setPadding(0, dp(8), 0, dp(10))
+                    addView(tv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+                } else {
+                    addView(pill)
+                    addView(tv)
+                }
                 setOnClickListener { action() }
                 pressScale(0.9f)
             }
@@ -489,6 +515,8 @@ class LibraryActivity : AppCompatActivity() {
         root.addView(optionsScroll)
         root.addView(statusRow)
         root.addView(listFrame)
+        // Hoogte van de titelbalk pas na het tekenen bekend: dan de plaat er achter schuiven.
+        topBar.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> topBar.post { placeHome() } }
         setContentView(root)
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
@@ -1119,8 +1147,59 @@ class LibraryActivity : AppCompatActivity() {
             }
             lastTab = active
         }
+        if (C.PICTURES) {
+            for ((m, tv) in tabViews) {
+                tv.setTextColor(Color.WHITE)
+                tv.typeface = Typeface.DEFAULT_BOLD
+                tv.background = if (m == active) underline() else null
+            }
+        }
         recycler.alpha = 0f
         recycler.animate().alpha(1f).setDuration(200).start()
+    }
+
+    private fun underline() = LayerDrawable(arrayOf(GradientDrawable().apply { setColor(Color.WHITE); cornerRadius = dp(2).toFloat() })).apply {
+        setLayerGravity(0, Gravity.BOTTOM)
+        setLayerHeight(0, dp(3))
+    }
+
+    /** In Console Pictures loopt de plaat van boven tot onder door; op de andere schermen is alles weer gewoon. */
+    private fun setPictureHome(on: Boolean) {
+        if (!C.PICTURES) return
+        pictureHome = on
+        topBar.alpha = 1f
+        topBar.visibility = View.VISIBLE
+        topBar.translationZ = if (on) dp(2).toFloat() else 0f
+        gearBtn.setTextColor(if (on) Color.WHITE else C.MUTED)
+        tabBar.elevation = 0f
+        tabBar.background = if (on) null else GradientDrawable().apply { setColor(C.BG); cornerRadius = dp(20).toFloat() }
+        headerBox.setPadding(0, 0, 0, if (on) dp(96) else 0)
+        placeHome()
+        if (on) updateHomeColor() else {
+            rootBox.setBackgroundColor(C.BG)
+            window.navigationBarColor = C.BAR
+        }
+    }
+
+    private fun placeHome() {
+        val lp = listFrame.layoutParams as LinearLayout.LayoutParams
+        val top = if (pictureHome) -topBar.height else 0
+        if (lp.topMargin != top) {
+            lp.topMargin = top
+            listFrame.layoutParams = lp
+        }
+    }
+
+    /** Kleurt de rand onderaan (en Continue playing) mee met de plaat, ook halverwege een veeg. */
+    private fun updateHomeColor() {
+        if (!pictureHome) return
+        val lm = pager.layoutManager as? LinearLayoutManager ?: return
+        val first = lm.findFirstVisibleItemPosition()
+        val a = lm.findViewByPosition(first) as? SystemPage ?: return
+        val b = lm.findViewByPosition(first + 1) as? SystemPage
+        val color = if (b == null || a.width == 0) a.color else blend(b.color, a.color, (-a.left / a.width.toFloat()).coerceIn(0f, 1f))
+        rootBox.setBackgroundColor(color)
+        window.navigationBarColor = color
     }
 
     /** Titelbalk kleiner maken als je omlaag scrolt, zodat er meer games in beeld zijn. */
@@ -1182,6 +1261,7 @@ class LibraryActivity : AppCompatActivity() {
     }
 
     private fun header(titleText: String, back: Boolean) {
+        setPictureHome(false)
         title.text = titleText
         backBtn.visibility = if (back) View.VISIBLE else View.GONE
         logo.visibility = if (back) View.GONE else View.VISIBLE
@@ -1210,9 +1290,10 @@ class LibraryActivity : AppCompatActivity() {
     /** Tegels, of in het thema Console Pictures de platen met daaronder Continue playing. */
     private fun applySystemsView() {
         if (C.PICTURES) {
-            recycler.setPadding(0, 0, 0, dp(96))
+            recycler.setPadding(0, 0, 0, 0)
             recycler.layoutManager = LinearLayoutManager(this)
             recycler.adapter = picturesAdapter
+            setPictureHome(true)
         } else {
             recycler.setPadding(dp(8), dp(4), dp(8), dp(96))
             recycler.layoutManager = systemsLayout()
@@ -1743,6 +1824,7 @@ class LibraryActivity : AppCompatActivity() {
             val p = shown[pos]
             val page = h.itemView as SystemPage
             page.bind(p, pos, shown.size, Local.recent(this@LibraryActivity).isNotEmpty(), base, token)
+            page.onColor = { updateHomeColor() }
             page.setOnClickListener { openPlatform(p) }
             page.setOnLongClickListener { confirmHide(p); true }
         }

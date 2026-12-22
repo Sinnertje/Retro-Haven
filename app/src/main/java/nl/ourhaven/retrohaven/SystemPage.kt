@@ -26,6 +26,10 @@ class SystemPage(context: Context) : FrameLayout(context) {
     private var base = ""
     private var token: String? = null
     private var wanted = ""
+    /** De achtergrondkleur van deze plaat. */
+    var color = Color.BLACK
+        private set
+    var onColor: (() -> Unit)? = null
 
     init {
         layoutParams = RecyclerView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
@@ -47,14 +51,14 @@ class SystemPage(context: Context) : FrameLayout(context) {
         count.setTextColor(Color.WHITE)
         count.gravity = Gravity.CENTER
         count.setShadowLayer(context.dp(3).toFloat(), 0f, 1f, Color.argb(160, 0, 0, 0))
-        addView(count, LayoutParams(-1, -2, Gravity.BOTTOM).apply { bottomMargin = context.dp(8) })
+        addView(count, LayoutParams(-1, -2, Gravity.BOTTOM).apply { bottomMargin = context.dp(70) })
     }
 
     fun bind(p: Platform, position: Int, total: Int, more: Boolean, base: String, token: String?) {
         platform = p
         this.base = base
         this.token = token
-        setBackgroundColor(blend(accentFor(p.slug.ifBlank { p.name }), Color.BLACK, 0.6f))
+        paint(blend(accentFor(p.slug.ifBlank { p.name }), Color.BLACK, 0.6f))
         name.text = p.name
         Img.load(icon, if (p.slug.isNotBlank()) "$base/assets/platforms/${p.slug}.ico" else null, base, token)
         val hint = if (more) "\n\u25B2  Continue playing" else ""
@@ -62,6 +66,12 @@ class SystemPage(context: Context) : FrameLayout(context) {
         wanted = ""
         picture.setImageDrawable(null)
         load()
+    }
+
+    private fun paint(c: Int) {
+        color = c
+        setBackgroundColor(c)
+        onColor?.invoke()
     }
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
@@ -83,7 +93,7 @@ class SystemPage(context: Context) : FrameLayout(context) {
         Img.bitmap(url, base, token, 1920) { bmp ->
             if (wanted != url || bmp == null) return@bitmap
             // De randen in dezelfde kleur als de plaat.
-            setBackgroundColor(bmp.getPixel(2, bmp.height / 2))
+            paint(bmp.getPixel(2, bmp.height / 2))
             picture.setImageBitmap(bmp)
         }
     }

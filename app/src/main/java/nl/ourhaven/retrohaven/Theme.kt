@@ -1,5 +1,9 @@
 package nl.ourhaven.retrohaven
 
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.ViewCompat
+import android.view.WindowManager
+import android.view.Window
 import android.app.Activity
 import android.content.Context
 import android.content.res.Resources
@@ -208,6 +212,27 @@ object Themes {
         val ctl = WindowInsetsControllerCompat(a.window, a.window.decorView)
         ctl.isAppearanceLightStatusBars = C.LIGHT
         ctl.isAppearanceLightNavigationBars = C.LIGHT
+        hideStatus(a.window)
+        // Het beeld mag tot in de cameraopening doorlopen; de inhoud zelf blijft eronder.
+        if (Build.VERSION.SDK_INT >= 28) {
+            a.window.attributes = a.window.attributes.apply {
+                layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            }
+        }
+        a.findViewById<View>(android.R.id.content)?.let { content ->
+            ViewCompat.setOnApplyWindowInsetsListener(content) { v, insets ->
+                val c = insets.getInsets(WindowInsetsCompat.Type.displayCutout())
+                v.setPadding(c.left, c.top, c.right, 0)
+                insets
+            }
+        }
+    }
+
+    /** Verbergt de statusbalk; met een veeg van boven komt hij even terug. */
+    fun hideStatus(window: Window) {
+        val ctl = WindowInsetsControllerCompat(window, window.decorView)
+        ctl.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        ctl.hide(WindowInsetsCompat.Type.statusBars())
     }
 }
 

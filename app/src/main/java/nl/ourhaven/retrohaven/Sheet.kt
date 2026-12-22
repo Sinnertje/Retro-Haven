@@ -250,6 +250,7 @@ class Sheet(private val a: Activity, private val title: String?, private val bui
         // in een spel op volledig scherm de balken niet laten verschijnen
         w.addFlags(WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE)
         dialog.show()
+        dialog.window?.let { Themes.hideStatus(it) }
         w.decorView.systemUiVisibility = a.window.decorView.systemUiVisibility
         w.clearFlags(WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE)
 
