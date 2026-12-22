@@ -93,6 +93,7 @@ class PlayerActivity : AppCompatActivity() {
     private var selectHeld = false
     /** De knop die nu als snelknop is ingedrukt; het loslaten gaat ook niet naar het spel. */
     private var quickDown = 0
+    private var rewinding = false
     /** Menuknoppen lang vasthouden: bewaren en terug naar het startscherm. */
     private val holdQuit = Runnable {
         comboDown = false
@@ -466,6 +467,8 @@ class PlayerActivity : AppCompatActivity() {
                 clearInterval(window.__retroAudio);
                 var cfg = g.prototype.getRetroArchCfg;
                 g.prototype.getRetroArchCfg = function() {
+                  // Terugspoelen alleen aanzetten als er een knop voor is, want het kost snelheid.
+                  if (__REWIND__ && this.EJS) this.EJS.rewindEnabled = true;
                   var text = cfg.apply(this, arguments).replace('audio_latency = 64', 'audio_latency = 128');
                   // PlayStation: een DualShock (met twee sticks) in beide poorten, sommige games eisen die.
                   try {
@@ -491,7 +494,8 @@ class PlayerActivity : AppCompatActivity() {
                 if (tries > 60) clearInterval(window.__retroAutoPlay);
               }, 500);
             })();
-            """.trimIndent().replace("__CORE__", chosenCore?.let { JSONObject.quote(it) } ?: "null"), null
+            """.trimIndent().replace("__CORE__", chosenCore?.let { JSONObject.quote(it) } ?: "null")
+                .replace("__REWIND__", (Pad.quick(this, "rewind") != null && slug !in Pad.NO_REWIND).toString()), null
         )
     }
 
@@ -723,17 +727,30 @@ class PlayerActivity : AppCompatActivity() {
             return false
         }
         if (e.keyCode == quickDown) {
-            if (e.action == KeyEvent.ACTION_UP) quickDown = 0
+            if (e.action == KeyEvent.ACTION_UP) {
+                quickDown = 0
+                rewind(false)
+            }
             return true
         }
         if (e.action != KeyEvent.ACTION_DOWN || e.repeatCount > 0) return false
         fun hit(id: String) = Pad.quick(this, id)?.let { it.key == e.keyCode && (!it.select || selectHeld) } == true
         // Eerst de keuze met Select, anders wint de losse knop het daarvan.
-        val id = listOf("save", "load").filter { hit(it) }.maxByOrNull { if (Pad.quick(this, it)!!.select) 1 else 0 } ?: return false
+        val id = listOf("save", "load", "rewind").filter { hit(it) }.maxByOrNull { if (Pad.quick(this, it)!!.select) 1 else 0 } ?: return false
         quickDown = e.keyCode
-        if (id == "save") emulator("['save state','savestate']", "Saving state")
-        else emulator("['load latest','load state','loadstate']", "Loading latest state")
+        when (id) {
+            "save" -> emulator("['save state','savestate']", "Saving state")
+            "load" -> emulator("['load latest','load state','loadstate']", "Loading latest state")
+            else -> if (slug in Pad.NO_REWIND) Toast.makeText(this, "No rewind on this system", Toast.LENGTH_SHORT).show() else rewind(true)
+        }
         return true
+    }
+
+    /** Spoelt terug zolang de knop ingedrukt is (knop 28 van de emulator). */
+    private fun rewind(on: Boolean) {
+        if (rewinding == on) return
+        rewinding = on
+        web.evaluateJavascript("try{EJS_emulator.gameManager.simulateInput(0,28,${if (on) 1 else 0});}catch(e){}", null)
     }
 
     override fun dispatchGenericMotionEvent(e: MotionEvent): Boolean {
@@ -789,6 +806,7 @@ class PlayerActivity : AppCompatActivity() {
         comboDown = false
         selectHeld = false
         quickDown = 0
+        rewind(false)
         main.removeCallbacks(holdQuit)
         for (p in 0..1) {
             keys[p].clear()
