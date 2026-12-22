@@ -5,7 +5,6 @@ import android.widget.HorizontalScrollView
 import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.Typeface
-import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.LayerDrawable
 import android.graphics.RenderEffect
@@ -165,6 +164,8 @@ class LibraryActivity : AppCompatActivity() {
     private val platformAdapter = PlatformAdapter()
     private val pageAdapter = PageAdapter()
     private val picturesAdapter = PicturesAdapter()
+    private val windowStrip = EdgeStrip()
+    private val contentStrip = EdgeStrip()
     /** Continue playing onder de plaat; de stijl (A of C) kies je bij Settings. */
     private val continuePage: ContinuePage by lazy {
         ContinuePage(
@@ -1254,13 +1255,14 @@ class LibraryActivity : AppCompatActivity() {
         fun mix(from: Int, to: Int?) = if (to == null) from else blend(to, from, t)
         rootBox.setBackgroundColor(mix(a.color, b?.color))
         // De strook bij de camera zit boven de inhoud en kleurt apart mee.
-        paintEdge(mix(a.topColor, b?.topColor))
-        // Is de plaat er al, dan loopt zijn bovenste beeldlijn door in de strook.
-        val shown = if (b != null && t >= 0.5f) b else a
-        shown.topSlice()?.let { line ->
-            window.setBackgroundDrawable(BitmapDrawable(resources, line))
-            findViewById<View>(android.R.id.content).background = BitmapDrawable(resources, line)
-        }
+        // Elke plaat tekent zijn eigen stuk van de strook, op de plek waar hij nu staat.
+        val parts = listOfNotNull(a, b).map { EdgeStrip.Part(it.topSlice(), it.topColor, it.left, it.width) }
+        val content = findViewById<View>(android.R.id.content)
+        window.setBackgroundDrawable(windowStrip)
+        if (content.background !== contentStrip) content.background = contentStrip
+        windowStrip.show(parts)
+        contentStrip.show(parts)
+        window.statusBarColor = mix(a.topColor, b?.topColor)
         window.navigationBarColor = mix(a.bottomColor, b?.bottomColor)
     }
 
