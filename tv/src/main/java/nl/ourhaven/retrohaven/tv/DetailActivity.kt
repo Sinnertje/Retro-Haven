@@ -62,6 +62,7 @@ class DetailActivity : AppCompatActivity() {
         val buttons = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         val play = button("Play", true) { play(null) }.margins(r = 12)
         buttons.addView(play)
+        buttons.addView(button("Start fresh") { play(null, fresh = true) }.margins(r = 12))
         buttons.addView(button("Load state") { states() }.margins(r = 12))
         val fav = button("") {}
         fun favText() { fav.text = if (Local.isFavorite(this, game.id)) "★ Favorite" else "☆ Favorite" }
@@ -168,11 +169,11 @@ class DetailActivity : AppCompatActivity() {
             .show()
     }
 
-    private fun play(state: SaveItem?) {
+    private fun play(state: SaveItem?, fresh: Boolean = false) {
         startActivity(
             Intent(this, PlayerActivity::class.java)
                 .putExtra("romId", game.id).putExtra("name", game.name).putExtra("pid", game.platformId).putExtra("cover", game.coverUrl)
-                .putExtra("stateUrl", state?.url).putExtra("stateCore", state?.emulator)
+                .putExtra("stateUrl", state?.url).putExtra("stateCore", state?.emulator).putExtra("fresh", fresh)
         )
     }
 

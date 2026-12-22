@@ -57,6 +57,8 @@ class PlayerActivity : AppCompatActivity() {
     private var playScript: String? = null
     private var reloaded = false
     private var resumeUrl: String? = null
+    /** Start fresh: de speler krijgt geen save states te zien en begint dus vooraan. */
+    private var fresh = false
     private var resumeData: ByteArray? = null
     private var resumeUntil = Long.MAX_VALUE
     private var fast = false
@@ -102,6 +104,7 @@ class PlayerActivity : AppCompatActivity() {
         }
         val name = intent.getStringExtra("name") ?: ""
         resumeUrl = intent.getStringExtra("stateUrl")
+        fresh = intent.getBooleanExtra("fresh", false)
         val host = java.net.URI(base).host
         this.base = base
         this.token = token
@@ -176,6 +179,7 @@ class PlayerActivity : AppCompatActivity() {
                     c.readTimeout = 60000
                     for ((k, v) in request.requestHeaders) {
                         if (k.equals("Authorization", true) || k.equals("Accept-Encoding", true) || k.equals("Cookie", true)) continue
+                        if (fresh && k.equals("If-None-Match", true)) continue
                         c.setRequestProperty(k, v)
                     }
                     c.setRequestProperty("Authorization", "Bearer $token")
@@ -187,10 +191,17 @@ class PlayerActivity : AppCompatActivity() {
                     val path = u.path ?: ""
                     if (code < 400 && (path.contains("/content") || path.contains("/cores/"))) total = c.contentLengthLong.coerceAtLeast(0L)
                     if (code < 400 && path.contains("/roms/") && path.contains("/content")) romSize = c.contentLengthLong.coerceAtLeast(0L)
-                    val stream = if (code < 400) c.inputStream else (c.errorStream ?: return null)
+                    var stream = if (code < 400) c.inputStream else (c.errorStream ?: return null)
+                    // Start fresh: haal de save states uit de gegevens van de game (op de server blijft alles staan).
+                    if (fresh && code < 400 && path == "/api/roms/$romId") {
+                        val rom = JSONObject(stream.use { it.readBytes() }.toString(Charsets.UTF_8))
+                        rom.put("user_states", org.json.JSONArray())
+                        stream = rom.toString().toByteArray(Charsets.UTF_8).inputStream()
+                    }
                     val ct = c.contentType ?: "application/octet-stream"
                     val enc = Regex("charset=([^;]+)", RegexOption.IGNORE_CASE).find(ct)?.groupValues?.get(1)?.trim()
-                    val skip = setOf("content-type", "content-encoding", "transfer-encoding", "set-cookie")
+                    val skip = setOf("content-type", "content-encoding", "transfer-encoding", "set-cookie") +
+                        if (fresh && path == "/api/roms/$romId") setOf("content-length", "etag") else emptySet()
                     val headers = HashMap<String, String>()
                     // De speler bewaart een game alleen op het apparaat als hij de grootte (Content-Length) ziet.
                     for ((k, v) in c.headerFields) {
@@ -589,6 +600,10 @@ class PlayerActivity : AppCompatActivity() {
             web.evaluateJavascript(
                 "try{var g=EJS_emulator.gameManager;if(g.setFastForwardRatio)g.setFastForwardRatio(3);g.toggleFastForward(${if (fast) 1 else 0});}catch(e){}", null
             )
+            hideMenu()
+        }
+        add("Restart game") {
+            web.evaluateJavascript("try{EJS_emulator.gameManager.restart();}catch(e){}", null)
             hideMenu()
         }
         add("Controls") { showControls() }
