@@ -164,6 +164,41 @@ class LibraryActivity : AppCompatActivity() {
     private val platformAdapter = PlatformAdapter()
     private val pageAdapter = PageAdapter()
     private val picturesAdapter = PicturesAdapter()
+    /** Continue playing onder de plaat; de stijl (A of C) kies je bij Settings. */
+    private val continuePage: ContinuePage by lazy {
+        ContinuePage(
+            this, base, token,
+            sub = { g ->
+                val t = Local.playTimeOf(this, g.id)
+                listOfNotNull(platforms.firstOrNull { it.id == g.platformId }?.name, if (t > 0) Local.formatTime(t) + " played" else null).joinToString("  \u00B7  ")
+            },
+            open = { g, v -> play(g, v) },
+            play = { g ->
+                startActivity(
+                    Intent(this, PlayerActivity::class.java)
+                        .putExtra("romId", g.id).putExtra("name", g.name).putExtra("cover", g.coverUrl).putExtra("pid", g.platformId)
+                )
+            },
+            menu = { g ->
+                if (homeStyle() == 0) railTab = 0
+                showRailMenu(g)
+            },
+            pickTab = { i ->
+                railTab = i
+                refreshRecent()
+            }
+        )
+    }
+
+    private fun homeStyle() = Local.getInt(this, "home_style", 0)
+
+    private fun refreshContinue() {
+        if (!C.PICTURES || mode != Mode.SYSTEMS) return
+        val style = homeStyle()
+        val items = if (style == 0) Local.recent(this).filter { !hiddenIds.contains(it.platformId) } else recent.toList()
+        val hint = if (style == 0 || railTab == 0) "Games you play show up here." else railHint.text.toString()
+        continuePage.show(style, railTab, items, hint)
+    }
     /** Laat het startscherm van Console Pictures per heel scherm verspringen: plaat of Continue playing. */
     private val homeSnap = PagerSnapHelper()
     /** De draaimolen met systemen in het thema Console Pictures. */
@@ -426,12 +461,6 @@ class LibraryActivity : AppCompatActivity() {
             })
         }
 
-        // Continue playing is minstens een heel scherm hoog, zodat de plaat er niet meer boven staat.
-        recycler.addOnLayoutChangeListener { _, _, top, _, bottom, _, _, _, _ ->
-            val full = if (pictureHome) bottom - top else 0
-            if (headerBox.minimumHeight != full) headerBox.post { headerBox.minimumHeight = full }
-        }
-
         // ---- letterbalk aan de rechterkant: tik of sleep om snel naar een letter te springen ----
         letterBar = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -654,6 +683,13 @@ class LibraryActivity : AppCompatActivity() {
                     gameAdapter.notifyDataSetChanged()
                 }
             }
+            if (C.PICTURES) {
+                item("\uD83C\uDFAE", "Continue playing", if (homeStyle() == 0) "One big game" else "Carousel", keepOpen = true) {
+                    Local.setInt(this@LibraryActivity, "home_style", 1 - homeStyle())
+                    if (homeStyle() == 0) railTab = 0
+                    refreshRecent()
+                }
+            }
             header("Library")
             item("🙈", "Hidden systems", if (hiddenIds.isEmpty()) "None hidden" else "${hiddenIds.size} hidden") { showHiddenSystems() }
             item("📊", "My stats") { startActivity(Intent(this@LibraryActivity, StatsActivity::class.java)) }
@@ -804,6 +840,7 @@ class LibraryActivity : AppCompatActivity() {
         refreshHero()
         railHint.text = hint ?: ""
         railHint.visibility = if (hint != null) View.VISIBLE else View.GONE
+        refreshContinue()
         if (sys && railTab == 1) ensureNew()
         if (sys && railTab == 3) ensureSuggestions()
     }
@@ -1181,11 +1218,8 @@ class LibraryActivity : AppCompatActivity() {
         gearBtn.setTextColor(if (on) Color.WHITE else C.MUTED)
         tabBar.elevation = 0f
         tabBar.background = if (on) null else GradientDrawable().apply { setColor(C.BG); cornerRadius = dp(20).toFloat() }
-        headerBox.setPadding(0, 0, 0, if (on) dp(96) else 0)
         search.background = roundBg(C.CARD, dp(14).toFloat())
         for (chip in listOf(sortChip, filterChip, viewChip)) chip.background = roundBg(C.CHIP, dp(16).toFloat())
-        headerBox.gravity = if (on) Gravity.CENTER_VERTICAL else Gravity.TOP
-        headerBox.minimumHeight = if (on) recycler.height else 0
         homeSnap.attachToRecyclerView(if (on) recycler else null)
         placeHome()
         if (on) updateHomeColor() else {
@@ -1848,12 +1882,11 @@ class LibraryActivity : AppCompatActivity() {
         override fun getItemCount() = 2
         override fun getItemViewType(position: Int) = position + 10
         override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RecyclerView.ViewHolder {
-            val view: View = if (viewType == 10) pager else headerBox
+            val view: View = if (viewType == 10) pager else continuePage
             (view.parent as? ViewGroup)?.removeView(view)
             view.layoutParams = RecyclerView.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
-                // Continue playing houdt zijn eigen hoogte; met MATCH_PARENT rekt de grote kaart uit.
-                if (viewType == 10) ViewGroup.LayoutParams.MATCH_PARENT else ViewGroup.LayoutParams.WRAP_CONTENT
+                ViewGroup.LayoutParams.MATCH_PARENT
             )
             return object : RecyclerView.ViewHolder(view) {}
         }
