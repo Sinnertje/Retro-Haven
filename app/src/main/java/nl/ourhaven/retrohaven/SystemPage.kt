@@ -94,6 +94,17 @@ class SystemPage(context: Context) : FrameLayout(context) {
                 stretch(0, 1, bmp.width, 1, left, 0f, width - left, top + 1f)
                 stretch(0, bmp.height - 2, bmp.width, 1, left, below - 1f, width - left, height.toFloat())
             }
+            // de vier hoeken: daar komen allebei de randen niet
+            if (left > 0.5f) {
+                if (top > 0.5f) {
+                    stretch(1, 1, 1, 1, 0f, 0f, left + 1f, top + 1f)
+                    stretch(bmp.width - 2, 1, 1, 1, width - left - 1f, 0f, width.toFloat(), top + 1f)
+                }
+                if (below < height - 0.5f) {
+                    stretch(1, bmp.height - 2, 1, 1, 0f, below - 1f, left + 1f, height.toFloat())
+                    stretch(bmp.width - 2, bmp.height - 2, 1, 1, width - left - 1f, below - 1f, width.toFloat(), height.toFloat())
+                }
+            }
         }
         super.dispatchDraw(canvas)
     }
