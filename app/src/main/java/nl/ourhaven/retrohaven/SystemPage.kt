@@ -75,21 +75,24 @@ class SystemPage(context: Context) : FrameLayout(context) {
     override fun dispatchDraw(canvas: Canvas) {
         val bmp = art
         if (bmp != null && picture.scaleType == ImageView.ScaleType.FIT_CENTER) {
-            val scale = minOf(width.toFloat() / bmp.width, height.toFloat() / bmp.height)
+            // het vlak waar de plaat in staat (zonder de ruimte voor de titel en de tabbladen)
+            val areaH = height - picture.paddingTop - picture.paddingBottom
+            val scale = minOf(width.toFloat() / bmp.width, areaH.toFloat() / bmp.height)
             val left = (width - bmp.width * scale) / 2f
-            val top = (height - bmp.height * scale) / 2f
+            val top = picture.paddingTop + (areaH - bmp.height * scale) / 2f
+            val below = top + bmp.height * scale
             fun stretch(x: Int, y: Int, w: Int, h: Int, l: Float, t: Float, r: Float, b: Float) {
                 from.set(x, y, x + w, y + h)
                 to.set(l, t, r, b)
                 canvas.drawBitmap(bmp, from, to, edgePaint)
             }
             if (left > 0.5f) {
-                stretch(1, 0, 1, bmp.height, 0f, top, left + 1f, height - top)
-                stretch(bmp.width - 2, 0, 1, bmp.height, width - left - 1f, top, width.toFloat(), height - top)
+                stretch(1, 0, 1, bmp.height, 0f, top, left + 1f, below)
+                stretch(bmp.width - 2, 0, 1, bmp.height, width - left - 1f, top, width.toFloat(), below)
             }
-            if (top > 0.5f) {
+            if (top > 0.5f || below < height - 0.5f) {
                 stretch(0, 1, bmp.width, 1, left, 0f, width - left, top + 1f)
-                stretch(0, bmp.height - 2, bmp.width, 1, left, height - top - 1f, width - left, height.toFloat())
+                stretch(0, bmp.height - 2, bmp.width, 1, left, below - 1f, width - left, height.toFloat())
             }
         }
         super.dispatchDraw(canvas)
@@ -162,8 +165,13 @@ class SystemPage(context: Context) : FrameLayout(context) {
         if (p.slug.isBlank() || width == 0 || height == 0) return
         val ratio = width.toFloat() / height
         val folder = if (ratio > 1.15f) "system-art" else "system-art/phone"
-        // Alleen op een gewoon staand scherm mag er iets van de randen vallen; anders de hele plaat.
-        picture.scaleType = if (ratio < 0.72f) ImageView.ScaleType.CENTER_CROP else ImageView.ScaleType.FIT_CENTER
+        // Alleen op een smal, hoog scherm mag er iets van de randen vallen; anders de hele plaat.
+        // Een breder staand scherm (Fold) houdt boven en onder ruimte vrij, zodat de titel, het aantal
+        // games en de tabbladen niet door de plaat heen staan.
+        val crop = ratio < 0.56f
+        picture.scaleType = if (crop) ImageView.ScaleType.CENTER_CROP else ImageView.ScaleType.FIT_CENTER
+        val free = !crop && ratio <= 1.15f
+        picture.setPadding(0, if (free) context.dp(64) else 0, 0, if (free) context.dp(130) else 0)
         val url = "$base/assets/romm/resources/$folder/${p.slug}.jpg"
         if (url == wanted) return
         wanted = url
