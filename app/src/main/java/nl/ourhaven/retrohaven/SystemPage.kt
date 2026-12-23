@@ -7,6 +7,7 @@ import android.graphics.RectF
 import android.graphics.Rect
 import android.graphics.Paint
 import android.graphics.Canvas
+import android.graphics.Matrix
 import android.graphics.Typeface
 import android.view.Gravity
 import android.view.ViewGroup
@@ -53,13 +54,65 @@ class SystemPage(context: Context) : FrameLayout(context) {
 
     private fun edgeLine(bottom: Boolean): Bitmap? {
         val bmp = art ?: return null
-        if (width == 0 || height == 0 || picture.scaleType != ImageView.ScaleType.CENTER_CROP) return null
-        val scale = maxOf(width.toFloat() / bmp.width, height.toFloat() / bmp.height)
-        val w = (width / scale).toInt().coerceIn(1, bmp.width)
-        val x = (bmp.width - w) / 2
-        val top = (bmp.height - height / scale) / 2f
-        val y = (if (bottom) top + height / scale - 1 else top).toInt().coerceIn(0, bmp.height - 1)
-        return Bitmap.createBitmap(bmp, x, y, w, 1)
+        if (width == 0 || height == 0) return null
+        if (picture.scaleType == ImageView.ScaleType.CENTER_CROP) {
+            val scale = maxOf(width.toFloat() / bmp.width, height.toFloat() / bmp.height)
+            val w = (width / scale).toInt().coerceIn(1, bmp.width)
+            val x = (bmp.width - w) / 2
+            val top = (bmp.height - height / scale) / 2f
+            val y = (if (bottom) top + height / scale - 1 else top).toInt().coerceIn(0, bmp.height - 1)
+            return Bitmap.createBitmap(bmp, x, y, w, 1)
+        }
+        // Past de plaat niet precies: de lijn net zo opbouwen als [dispatchDraw] het scherm vult.
+        val (scale, left, top) = place(bmp)
+        val y = (((if (bottom) height - 1f else 0f) - top) / scale).toInt().coerceIn(1, bmp.height - 2)
+        val small = 0.25f
+        val line = Bitmap.createBitmap((width * small).toInt().coerceAtLeast(1), 1, Bitmap.Config.ARGB_8888)
+        val cv = Canvas(line)
+        val l = left * small
+        val r = (left + bmp.width * scale) * small
+        fun part(x: Int, w: Int, a: Float, b: Float) {
+            from.set(x, y, x + w, y + 1)
+            to.set(a, 0f, b, 1f)
+            cv.drawBitmap(bmp, from, to, edgePaint)
+        }
+        if (l > 0f) {
+            part(1, 1, 0f, l + 1f)
+            part(bmp.width - 2, 1, r - 1f, line.width.toFloat())
+        }
+        part(0, bmp.width, l, r)
+        return line
+    }
+
+    /**
+     * Schaal en linkerbovenhoek van de plaat als hij niet bijgesneden wordt. Op een breed staand scherm
+     * (Fold) wordt hij vergroot: boven en onder in de plaat zit lege ruimte, die mag van het scherm vallen.
+     * Het stuk met het apparaat en de tekst (ongeveer 15% tot 93% van de hoogte) komt tussen titel en teller.
+     */
+    private fun place(bmp: Bitmap): Triple<Float, Float, Float> {
+        val zoomed = picture.scaleType == ImageView.ScaleType.MATRIX
+        val scale: Float
+        val top: Float
+        if (zoomed) {
+            val from = context.dp(64).toFloat()
+            val until = height - context.dp(120).toFloat()
+            scale = minOf((until - from) / (bmp.height * 0.78f), width / (bmp.width * 0.9f))
+            top = (from + until) / 2f - bmp.height * scale * 0.54f
+        } else {
+            scale = minOf(width.toFloat() / bmp.width, height.toFloat() / bmp.height)
+            top = (height - bmp.height * scale) / 2f
+        }
+        return Triple(scale, (width - bmp.width * scale) / 2f, top)
+    }
+
+    private fun applyMatrix() {
+        val bmp = art ?: return
+        if (picture.scaleType != ImageView.ScaleType.MATRIX || width == 0 || height == 0) return
+        val (scale, left, top) = place(bmp)
+        picture.imageMatrix = Matrix().apply { setScale(scale, scale); postTranslate(left, top) }
+        slice = null
+        lower = null
+        invalidate()
     }
 
     /** Icoon en naam, alleen te zien zolang (of als) er geen plaat is. */
@@ -74,12 +127,9 @@ class SystemPage(context: Context) : FrameLayout(context) {
      */
     override fun dispatchDraw(canvas: Canvas) {
         val bmp = art
-        if (bmp != null && picture.scaleType == ImageView.ScaleType.FIT_CENTER) {
-            // het vlak waar de plaat in staat (zonder de ruimte voor de titel en de tabbladen)
-            val areaH = height - picture.paddingTop - picture.paddingBottom
-            val scale = minOf(width.toFloat() / bmp.width, areaH.toFloat() / bmp.height)
-            val left = (width - bmp.width * scale) / 2f
-            val top = picture.paddingTop + (areaH - bmp.height * scale) / 2f
+        if (bmp != null && picture.scaleType != ImageView.ScaleType.CENTER_CROP) {
+            val (scale, left, top) = place(bmp)
+            val right = left + bmp.width * scale
             val below = top + bmp.height * scale
             fun stretch(x: Int, y: Int, w: Int, h: Int, l: Float, t: Float, r: Float, b: Float) {
                 from.set(x, y, x + w, y + h)
@@ -88,21 +138,21 @@ class SystemPage(context: Context) : FrameLayout(context) {
             }
             if (left > 0.5f) {
                 stretch(1, 0, 1, bmp.height, 0f, top, left + 1f, below)
-                stretch(bmp.width - 2, 0, 1, bmp.height, width - left - 1f, top, width.toFloat(), below)
+                stretch(bmp.width - 2, 0, 1, bmp.height, right - 1f, top, width.toFloat(), below)
             }
             if (top > 0.5f || below < height - 0.5f) {
-                stretch(0, 1, bmp.width, 1, left, 0f, width - left, top + 1f)
-                stretch(0, bmp.height - 2, bmp.width, 1, left, below - 1f, width - left, height.toFloat())
+                stretch(0, 1, bmp.width, 1, left, 0f, right, top + 1f)
+                stretch(0, bmp.height - 2, bmp.width, 1, left, below - 1f, right, height.toFloat())
             }
             // de vier hoeken: daar komen allebei de randen niet
             if (left > 0.5f) {
                 if (top > 0.5f) {
                     stretch(1, 1, 1, 1, 0f, 0f, left + 1f, top + 1f)
-                    stretch(bmp.width - 2, 1, 1, 1, width - left - 1f, 0f, width.toFloat(), top + 1f)
+                    stretch(bmp.width - 2, 1, 1, 1, right - 1f, 0f, width.toFloat(), top + 1f)
                 }
                 if (below < height - 0.5f) {
                     stretch(1, bmp.height - 2, 1, 1, 0f, below - 1f, left + 1f, height.toFloat())
-                    stretch(bmp.width - 2, bmp.height - 2, 1, 1, width - left - 1f, below - 1f, width.toFloat(), height.toFloat())
+                    stretch(bmp.width - 2, bmp.height - 2, 1, 1, right - 1f, below - 1f, width.toFloat(), height.toFloat())
                 }
             }
         }
@@ -179,10 +229,12 @@ class SystemPage(context: Context) : FrameLayout(context) {
         // Alleen op een smal, hoog scherm mag er iets van de randen vallen; anders de hele plaat.
         // Een breder staand scherm (Fold) houdt boven en onder ruimte vrij, zodat de titel, het aantal
         // games en de tabbladen niet door de plaat heen staan.
-        val crop = ratio < 0.56f
-        picture.scaleType = if (crop) ImageView.ScaleType.CENTER_CROP else ImageView.ScaleType.FIT_CENTER
-        val free = !crop && ratio <= 1.15f
-        picture.setPadding(0, if (free) context.dp(64) else 0, 0, if (free) context.dp(130) else 0)
+        picture.scaleType = when {
+            ratio < 0.56f -> ImageView.ScaleType.CENTER_CROP
+            ratio <= 1.15f -> ImageView.ScaleType.MATRIX
+            else -> ImageView.ScaleType.FIT_CENTER
+        }
+        applyMatrix()
         val url = "$base/assets/romm/resources/$folder/${p.slug}.jpg"
         if (url == wanted) return
         wanted = url
@@ -198,6 +250,7 @@ class SystemPage(context: Context) : FrameLayout(context) {
             picture.setImageBitmap(bmp)
             fallback.visibility = GONE
             art = bmp
+            applyMatrix()
             onColor?.invoke()
         }
     }
