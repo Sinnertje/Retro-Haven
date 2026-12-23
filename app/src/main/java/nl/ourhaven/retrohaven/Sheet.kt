@@ -31,6 +31,8 @@ class Sheet(private val a: Activity, private val title: String?, private val bui
     private lateinit var card: LinearLayout
     private var onClose: (() -> Unit)? = null
     private var closing = false
+    /** Het blok waar de volgende regels in komen; een kopje begint een nieuw blok. */
+    private var group: LinearLayout? = null
 
     /** Wordt aangeroepen als het menu dicht gaat (op welke manier dan ook). */
     fun onClose(cb: () -> Unit): Sheet {
@@ -43,6 +45,11 @@ class Sheet(private val a: Activity, private val title: String?, private val bui
     // ---------- inhoud ----------
 
     fun header(text: String) {
+        group = null
+        if (text.isBlank()) {
+            list.addView(View(a), LinearLayout.LayoutParams(1, dp(10)))
+            return
+        }
         list.addView(TextView(a).apply {
             this.text = text.uppercase()
             textSize = 11f
@@ -55,12 +62,38 @@ class Sheet(private val a: Activity, private val title: String?, private val bui
 
     /** Eigen view in het menu zetten. */
     fun add(v: View) {
+        group = null
         list.addView(v)
     }
 
+    /** Zet een regel in het blok van nu, met een dun lijntje tussen twee regels. */
+    private fun addRow(row: View) {
+        val g = group ?: LinearLayout(a).apply {
+            orientation = LinearLayout.VERTICAL
+            background = GradientDrawable().apply { setColor(blend(C.ON_CARD, C.CARD, 0.07f)); cornerRadius = dp(18).toFloat() }
+            list.addView(this, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+            group = this
+        }
+        if (g.childCount > 0) {
+            g.addView(View(a).apply { setBackgroundColor(blend(C.ON_CARD, C.CARD, 0.13f)) },
+                LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1)).apply { marginStart = dp(12); marginEnd = dp(12) })
+        }
+        g.addView(row)
+    }
+
+    /** Kleur van het vakje achter een icoon; hetzelfde icoon heeft altijd dezelfde kleur. */
+    private fun iconColor(icon: String): Int = ICON_COLORS[Math.floorMod(icon.hashCode(), ICON_COLORS.size)]
+
     /** Gewoon item. Met danger=true wordt het rood. Het menu sluit na een tik, tenzij keepOpen. */
-    fun item(icon: String?, label: String, sub: String? = null, danger: Boolean = false, keepOpen: Boolean = false, action: () -> Unit) {
+    fun item(icon: String?, label: String, sub: String? = null, danger: Boolean = false, keepOpen: Boolean = false, arrow: Boolean = false, action: () -> Unit) {
         val row = row(icon, label, sub, danger)
+        if (arrow) {
+            row.addView(TextView(a).apply {
+                text = "\u203A"
+                textSize = 22f
+                setTextColor(C.ON_CARD_MUTED)
+            })
+        }
         row.setOnClickListener {
             if (keepOpen) {
                 action()
@@ -69,7 +102,7 @@ class Sheet(private val a: Activity, private val title: String?, private val bui
                 close { action() }
             }
         }
-        list.addView(row)
+        addRow(row)
     }
 
     /** Item met een schakelaar. Het menu blijft open en tekent zichzelf opnieuw. */
@@ -88,7 +121,7 @@ class Sheet(private val a: Activity, private val title: String?, private val bui
             onChange(!on)
             refresh()
         }
-        list.addView(row)
+        addRow(row)
     }
 
     /** Keuzerij met een vinkje bij de gekozen waarde. Sluit standaard na de keuze. */
@@ -110,7 +143,7 @@ class Sheet(private val a: Activity, private val title: String?, private val bui
                 close { action() }
             }
         }
-        list.addView(row)
+        addRow(row)
     }
 
     private fun row(icon: String?, label: String, sub: String?, danger: Boolean): LinearLayout {
@@ -130,8 +163,8 @@ class Sheet(private val a: Activity, private val title: String?, private val bui
                 textSize = 17f
                 gravity = Gravity.CENTER
                 background = GradientDrawable().apply {
-                    shape = GradientDrawable.OVAL
-                    setColor(blend(tint, C.CARD, 0.22f))
+                    cornerRadius = dp(11).toFloat()
+                    setColor(if (danger) blend(tint, C.CARD, 0.25f) else blend(iconColor(icon), C.CARD, 0.8f))
                 }
                 layoutParams = LinearLayout.LayoutParams(dp(38), dp(38)).apply { marginEnd = dp(12) }
             })
@@ -165,6 +198,7 @@ class Sheet(private val a: Activity, private val title: String?, private val bui
     fun refresh() {
         if (!::list.isInitialized) return
         list.removeAllViews()
+        group = null
         builder()
     }
 
@@ -276,4 +310,11 @@ class Sheet(private val a: Activity, private val title: String?, private val bui
     }
 
     fun dismiss() = close(null)
+
+    private companion object {
+        val ICON_COLORS = intArrayOf(
+            0xFF7B4FD6.toInt(), 0xFF2F7DE1.toInt(), 0xFFD9574A.toInt(),
+            0xFF2E9E6B.toInt(), 0xFFC98A1E.toInt(), 0xFF2A9DB8.toInt()
+        )
+    }
 }

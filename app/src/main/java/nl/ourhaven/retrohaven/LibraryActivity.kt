@@ -746,8 +746,9 @@ class LibraryActivity : AppCompatActivity() {
 
     private fun showSettings() {
         Sheet(this, "Settings") {
+            add(settingsCard())
             header("Look")
-            item("🎨", "Theme", Themes.currentName(this@LibraryActivity)) { showThemes() }
+            item("🎨", "Theme", Themes.currentName(this@LibraryActivity), arrow = true) { showThemes() }
             item("🖼", "Game view", viewNames[viewMode], keepOpen = true) {
                 viewMode = (viewMode + 1) % 3
                 Local.setInt(this@LibraryActivity, "view", viewMode)
@@ -765,8 +766,8 @@ class LibraryActivity : AppCompatActivity() {
                 }
             }
             header("Library")
-            item("🙈", "Hidden systems", if (hiddenIds.isEmpty()) "None hidden" else "${hiddenIds.size} hidden") { showHiddenSystems() }
-            item("📊", "My stats") { startActivity(Intent(this@LibraryActivity, StatsActivity::class.java)) }
+            item("🙈", "Hidden systems", if (hiddenIds.isEmpty()) "None hidden" else "${hiddenIds.size} hidden", arrow = true) { showHiddenSystems() }
+            item("📊", "My stats", arrow = true) { startActivity(Intent(this@LibraryActivity, StatsActivity::class.java)) }
             header("Back-up")
             item("📤", "Export back-up", "Favorites, status, play time, layouts, slots") {
                 val d = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date())
@@ -775,7 +776,6 @@ class LibraryActivity : AppCompatActivity() {
             item("📥", "Restore back-up") { importLauncher.launch(arrayOf("application/zip", "application/octet-stream", "*/*")) }
             header("App")
             item("⬇", "Check for updates", "Installed: build ${Updater.installedBuild(this@LibraryActivity)}") { Updater.check(this@LibraryActivity) }
-            item("ℹ", "Made by Chris Hermans", "Retro Haven, build ${Updater.installedBuild(this@LibraryActivity)}", keepOpen = true) {}
             item("⎋", "Log out", danger = true) {
                 AlertDialog.Builder(this@LibraryActivity)
                     .setMessage("Log out and remove the RomM pairing from this phone?")
@@ -788,6 +788,31 @@ class LibraryActivity : AppCompatActivity() {
                     .show()
             }
         }.show()
+    }
+
+    /** Bovenaan de instellingen: logo, buildnummer en maker. */
+    private fun settingsCard(): View = LinearLayout(this).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        setPadding(dp(12), dp(12), dp(12), dp(12))
+        background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(0xFF3A1F55.toInt(), 0xFF16324A.toInt()))
+            .apply { cornerRadius = dp(18).toFloat() }
+        layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6) }
+        addView(android.widget.ImageView(context).apply { setImageResource(R.drawable.logo) },
+            LinearLayout.LayoutParams(dp(48), dp(48)).apply { marginEnd = dp(12) })
+        addView(LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(TextView(context).apply {
+                text = "Retro Haven"
+                heading(17f)
+                setTextColor(Color.WHITE)
+            })
+            addView(TextView(context).apply {
+                text = "Build ${Updater.installedBuild(context)} \u00B7 Made by Chris Hermans"
+                textSize = 12f
+                setTextColor(0xFFDDD8EE.toInt())
+            })
+        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
     }
 
     private fun showThemes() {
