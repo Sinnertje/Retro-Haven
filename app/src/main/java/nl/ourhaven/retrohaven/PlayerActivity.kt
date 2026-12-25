@@ -244,6 +244,7 @@ class PlayerActivity : AppCompatActivity() {
         val root = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
         web = WebView(this)
         web.setBackgroundColor(Color.BLACK)
+        web.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> web.post { applyDsView() } }
         root.addView(web, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         controller = ControllerView(this) { idx, value ->
             if (idx == Pads.SWAP) dsSwap(value != 0) else sendInput(idx, value)
@@ -1160,6 +1161,7 @@ class PlayerActivity : AppCompatActivity() {
             })('$css');
         """.trimIndent()
         web.evaluateJavascript(js, null)
+        applyDsView()
     }
 
     // ---------- kleuren van de eerste Game Boy ----------
@@ -1374,35 +1376,79 @@ class PlayerActivity : AppCompatActivity() {
 
     /** Wanneer de wisselknop is ingedrukt; 0 = niet ingedrukt. */
     private var swapDown = 0L
+    /** Welk DS-scherm is ingezoomd: -1 = geen (beeld zoals de emulator het tekent), 0 = boven, 1 = onder. */
+    private var dsView = -1
+    private var dsViewBefore = -1
 
     /**
-     * De wisselknop bij DS: indrukken wisselt meteen tussen boven- en onderscherm. Kort tikken laat dat zo,
-     * lang vasthouden is even gluren: bij loslaten komt het vorige beeld terug.
+     * De wisselknop bij DS. De emulator tekent steeds beide schermen onder elkaar; de app zoomt alleen in op
+     * het ene of het andere. Wisselen in de emulator zelf liet het spel na een paar keer vastlopen.
+     * Kort tikken laat het zo, lang vasthouden is even gluren: bij loslaten komt het vorige beeld terug.
      */
     private fun dsSwap(down: Boolean) {
-        val restore = !down && swapDown > 0L && System.currentTimeMillis() - swapDown > 350
-        if (!down && !restore) { swapDown = 0L; return }
-        swapDown = if (down) System.currentTimeMillis() else 0L
-        web.evaluateJavascript(
-            """
-            (function(back) {
-              try {
-                var e = window.EJS_emulator, k = 'melonds_screen_layout';
-                if (!e || !e.changeSettingOption) return;
-                var now = window.__rhDs || (e.getSettingValue && e.getSettingValue(k)) || 'Top/Bottom';
-                var next = back ? (window.__rhDsBefore || now) : (now === 'Bottom Only' ? 'Top Only' : 'Bottom Only');
-                if (!back) window.__rhDsBefore = now;
-                window.__rhDs = next;
-                e.changeSettingOption(k, next);
-              } catch (err) {}
-            })($restore);
-            """.trimIndent(), null
-        )
+        if (down) {
+            if (dsBoth()) return
+            swapDown = System.currentTimeMillis()
+            dsViewBefore = dsView
+            if (dsView == -1) {
+                // Een keer zorgen dat de emulator beide schermen onder elkaar tekent; daarna blijft dat zo.
+                web.evaluateJavascript(
+                    "(function(){try{var e=window.EJS_emulator,k='melonds_screen_layout';" +
+                        "if(e.getSettingValue(k)!=='Top/Bottom')e.changeSettingOption(k,'Top/Bottom');}catch(x){}})();", null
+                )
+            }
+            dsView = if (dsView == 1) 0 else 1
+        } else {
+            if (swapDown == 0L) return
+            val peeked = System.currentTimeMillis() - swapDown > 350
+            swapDown = 0L
+            if (!peeked) return
+            dsView = dsViewBefore
+        }
+        applyDsView()
+    }
+
+    /**
+     * Vergroot het gekozen DS-scherm tot het de ruimte vult en knipt het andere weg. Dit schaalt de hele
+     * WebView, zodat Android aanrakingen van het DS-touchscreen zelf terugrekent.
+     */
+    private fun applyDsView() {
+        if (!::web.isInitialized) return
+        val w = web.width.toFloat()
+        val h = web.height.toFloat()
+        if (dsView < 0 || dsBoth() || w <= 0f || h <= 0f) {
+            if (web.clipBounds != null) {
+                web.clipBounds = null
+                web.scaleX = 1f
+                web.scaleY = 1f
+                web.translationY = 0f
+            }
+            return
+        }
+        // Waar staat het beeld (256 x 384) in de WebView: zo groot mogelijk en in het midden.
+        val aspect = 256f / 384f
+        var iw = if (w / h >= aspect) h * aspect else w
+        var ih = iw / aspect
+        var top = (h - ih) / 2f
+        // Met een kleiner ingestelde schermgrootte krimpt het beeld rond het midden of vanaf boven.
+        val sc = scrScale() / 100f
+        top = if (scrPos() == 1 && flexTop <= 0) top * sc else h / 2f + (top - h / 2f) * sc
+        iw *= sc
+        ih *= sc
+        val half = ih / 2f
+        val y = top + if (dsView == 1) half else 0f
+        val k = minOf(w / iw, h / half)
+        web.pivotX = w / 2f
+        web.pivotY = h / 2f
+        web.scaleX = k
+        web.scaleY = k
+        web.translationY = k * (h / 2f - (y + half / 2f))
+        web.clipBounds = Rect(0, y.toInt(), w.toInt(), (y + half).toInt())
     }
 
     private fun dsTopBottom() {
         web.evaluateJavascript(
-            "(function(){try{if(window.EJS_emulator&&EJS_emulator.changeSettingOption){EJS_emulator.changeSettingOption('melonds_screen_layout','Top/Bottom');window.__rhDs='Top/Bottom';}}catch(e){}})();",
+            "(function(){try{if(window.EJS_emulator&&EJS_emulator.changeSettingOption){EJS_emulator.changeSettingOption('melonds_screen_layout','Top/Bottom');}}catch(e){}})();",
             null
         )
     }
@@ -1869,12 +1915,14 @@ class PlayerActivity : AppCompatActivity() {
         val values = arrayOf("Top/Bottom", "Left/Right", "Top Only", "Bottom Only")
         Sheet(this, "DS screen layout") {
             for ((which, n) in names.withIndex()) choice(n, false) {
+                // Een keuze uit dit menu gaat voor: eerst het inzoomen van de wisselknop uitzetten.
+                dsView = -1
+                applyDsView()
                 val js = """
                     (function(v) {
                       try {
                         if (window.EJS_emulator && EJS_emulator.changeSettingOption) {
                           EJS_emulator.changeSettingOption('melonds_screen_layout', v);
-                          window.__rhDs = v;
                           return 'ok';
                         }
                       } catch (e) {}
