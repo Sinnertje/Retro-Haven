@@ -152,7 +152,12 @@ class PlayerActivity : AppCompatActivity() {
                 } else {
                     getSystemService(Context.VIBRATOR_SERVICE) as Vibrator
                 }
-                v.vibrate(VibrationEffect.createOneShot(14, VibrationEffect.DEFAULT_AMPLITUDE))
+                // duur en kracht allebei, want niet elke telefoon kan de kracht regelen
+                v.vibrate(when (Local.getInt(this@PlayerActivity, "vib_strength", 1)) {
+                    0 -> VibrationEffect.createOneShot(8, 70)
+                    2 -> VibrationEffect.createOneShot(40, 255)
+                    else -> VibrationEffect.createOneShot(14, VibrationEffect.DEFAULT_AMPLITUDE)
+                })
             } catch (e: Exception) {
                 // geen trilmotor: niets doen
             }
@@ -1690,6 +1695,16 @@ class PlayerActivity : AppCompatActivity() {
             toggle("📳", "Vibrate on touch", vib) {
                 Local.setInt(this@PlayerActivity, "btn_vibrate", if (vib) 0 else 1)
                 applyTouchPrefs()
+            }
+            if (vib) {
+                header("Vibration strength")
+                val strength = Local.getInt(this@PlayerActivity, "vib_strength", 1)
+                listOf("Light", "Normal", "Strong").forEachIndexed { n, name ->
+                    choice(name, strength == n, keepOpen = true) {
+                        Local.setInt(this@PlayerActivity, "vib_strength", n)
+                        Bridge().vibrate()
+                    }
+                }
             }
         }.show()
     }

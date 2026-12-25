@@ -1,1 +1,1 @@
-- New update screen that shows what is new
+- Small improvements

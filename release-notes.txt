@@ -1,3 +1,1 @@
-- New update screen that shows what is new
-- 4 D-pad styles to choose from (menu > Controller)
-- D-pad: slide your thumb, fewer accidental diagonals
+- Vibration strength: Light, Normal or Strong (menu > Touch buttons)
