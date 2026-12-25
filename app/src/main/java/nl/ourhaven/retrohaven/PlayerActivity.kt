@@ -246,7 +246,7 @@ class PlayerActivity : AppCompatActivity() {
         web.setBackgroundColor(Color.BLACK)
         root.addView(web, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         controller = ControllerView(this) { idx, value ->
-            sendInput(idx, value)
+            if (idx == Pads.SWAP) dsSwap(value != 0) else sendInput(idx, value)
             if (idx < 16 && value == 1 && Local.getInt(this, "btn_vibrate", 1) == 1) Bridge().vibrate()
         }.apply { visibility = View.GONE }
         root.addView(controller, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(300), Gravity.BOTTOM))
@@ -1372,9 +1372,37 @@ class PlayerActivity : AppCompatActivity() {
     /** Knikstand met een DS-game: het beeld krijgt het hele scherm, het onderste DS-scherm komt op de onderste helft. */
     private fun dsBoth(): Boolean = flexTop > 0 && padSpec?.name == "Nintendo DS" && Local.getInt(this, "ds_both", 1) == 1
 
+    /** Wanneer de wisselknop is ingedrukt; 0 = niet ingedrukt. */
+    private var swapDown = 0L
+
+    /**
+     * De wisselknop bij DS: indrukken wisselt meteen tussen boven- en onderscherm. Kort tikken laat dat zo,
+     * lang vasthouden is even gluren: bij loslaten komt het vorige beeld terug.
+     */
+    private fun dsSwap(down: Boolean) {
+        val restore = !down && swapDown > 0L && System.currentTimeMillis() - swapDown > 350
+        if (!down && !restore) { swapDown = 0L; return }
+        swapDown = if (down) System.currentTimeMillis() else 0L
+        web.evaluateJavascript(
+            """
+            (function(back) {
+              try {
+                var e = window.EJS_emulator, k = 'melonds_screen_layout';
+                if (!e || !e.changeSettingOption) return;
+                var now = window.__rhDs || (e.getSettingValue && e.getSettingValue(k)) || 'Top/Bottom';
+                var next = back ? (window.__rhDsBefore || now) : (now === 'Bottom Only' ? 'Top Only' : 'Bottom Only');
+                if (!back) window.__rhDsBefore = now;
+                window.__rhDs = next;
+                e.changeSettingOption(k, next);
+              } catch (err) {}
+            })($restore);
+            """.trimIndent(), null
+        )
+    }
+
     private fun dsTopBottom() {
         web.evaluateJavascript(
-            "(function(){try{if(window.EJS_emulator&&EJS_emulator.changeSettingOption){EJS_emulator.changeSettingOption('melonds_screen_layout','Top/Bottom');}}catch(e){}})();",
+            "(function(){try{if(window.EJS_emulator&&EJS_emulator.changeSettingOption){EJS_emulator.changeSettingOption('melonds_screen_layout','Top/Bottom');window.__rhDs='Top/Bottom';}}catch(e){}})();",
             null
         )
     }
@@ -1846,6 +1874,7 @@ class PlayerActivity : AppCompatActivity() {
                       try {
                         if (window.EJS_emulator && EJS_emulator.changeSettingOption) {
                           EJS_emulator.changeSettingOption('melonds_screen_layout', v);
+                          window.__rhDs = v;
                           return 'ok';
                         }
                       } catch (e) {}

@@ -33,6 +33,8 @@ fun El.key(): String = when (this) {
  * Het verband tussen die nummers en de knoppen van elke console komt uit de documentatie van de emulators (cores).
  */
 object Pads {
+    /** Geen knop van de console: wisselt bij de DS van scherm, dit handelt de app zelf af. */
+    const val SWAP = 30
     private val B = 0
     private val Y = 1
     private val SELECT = 2
@@ -109,7 +111,8 @@ object Pads {
         "nes" -> PadSpec("NES", 1f, listOf<El>(DpadEl(Anchor.L)) + two() + pills())
         "snes" -> PadSpec("SNES", 1f, listOf<El>(DpadEl(Anchor.L)) + diamond() + shoulders() + pills())
         // de DS heeft een touchscreen: een zwevende stick zou aanrakingen van het spel opvangen
-        "ds" -> PadSpec("Nintendo DS", 1f, listOf<El>(DpadEl(Anchor.L)) + diamond() + shoulders() + pills(), floating = false)
+        "ds" -> PadSpec("Nintendo DS", 1f, listOf<El>(DpadEl(Anchor.L)) + diamond() + shoulders() + pills() +
+            PillEl(Anchor.TR, 0f, 0.22f, 0.4f, 0.17f, "\u21C4 SWAP", SWAP), floating = false)
         "gb" -> PadSpec("Game Boy", 1f, listOf<El>(DpadEl(Anchor.L)) + two() + pills())
         "gba" -> PadSpec("Game Boy Advance", 1f, listOf<El>(DpadEl(Anchor.L)) + two() + shoulders() + pills())
         "md" -> PadSpec(
