@@ -1396,7 +1396,7 @@ class PlayerActivity : AppCompatActivity() {
     /** Zoekt uit welke eigen controller bij het systeem van deze game hoort (onthouden per systeem). */
     private fun resolvePad(base: String, token: String, pid: Int) {
         val cached = if (pid >= 0) Local.padKind(this, pid) else null
-        if (!cached.isNullOrEmpty()) {
+        if (!cached.isNullOrEmpty() && Pads.spec(cached) != null) {
             padSpec = Pads.spec(cached)
             return
         }

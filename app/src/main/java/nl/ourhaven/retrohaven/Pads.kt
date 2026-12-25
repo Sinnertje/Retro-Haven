@@ -65,9 +65,9 @@ object Pads {
             n.contains("nintendo entertainment") || s == "nes" || s == "famicom" -> "nes"
             n.contains("playstation") || s == "ps" || s == "psx" -> "ps"
             n.contains("32x") || s.contains("32x") || s == "sega32" -> "md"
-            n.contains("game gear") || s == "gamegear" || s == "gg" -> "sms"
-            n.contains("master system") || s == "sms" -> "sms"
-            n.contains("sg-1000") || n.contains("sg1000") || s == "sg1000" -> "sms"
+            n.contains("game gear") || s == "gamegear" || s == "gg" -> "gg"
+            n.contains("master system") || s == "sms" -> "ms"
+            n.contains("sg-1000") || n.contains("sg1000") || s == "sg1000" -> "ms"
             n.contains("sega cd") || n.contains("mega-cd") || n.contains("mega cd") || s == "segacd" || s == "megacd" || s == "scd" -> "md"
             n.contains("mega drive") || n.contains("genesis") || s == "genesis" || s == "megadrive" -> "md"
             n.contains("saturn") || s.contains("saturn") -> "saturn"
@@ -119,7 +119,9 @@ object Pads {
                 row3(listOf("A", "B", "C"), listOf(Y, B, A), 0.16f, 0.19f) +
                 pills("MODE", SELECT, "START", START)
         )
-        "sms" -> PadSpec("Master System / Game Gear", 1f, listOf<El>(DpadEl(Anchor.L)) + two("1", "2") + startOnly())
+        // De Master System en SG-1000 hebben geen Start: "Press Start" is daar knop 1, en het libretro-Start-signaal is Pauze.
+        "ms" -> PadSpec("Master System", 1f, listOf<El>(DpadEl(Anchor.L)) + two("1", "2") + pills("PAUSE", START, "START", B))
+        "gg" -> PadSpec("Game Gear", 1f, listOf<El>(DpadEl(Anchor.L)) + two("1", "2") + startOnly())
         "saturn" -> PadSpec(
             "Saturn", 0.88f,
             listOf<El>(DpadEl(Anchor.L)) +

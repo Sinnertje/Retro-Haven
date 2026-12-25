@@ -426,13 +426,14 @@ class ControllerView(context: Context, private val onInput: (Int, Int) -> Unit) 
                         if (vy > 0) now[el.axis + 2] = (vy * 32767).toInt() else now[el.axis + 3] = (-vy * 32767).toInt()
                     }
                 } else if (len > 0.3f) {
-                    // duimstick in plaats van kruis: drukt de richtingen van het kruis in (ook schuin)
+                    // duimstick in plaats van kruis: drukt de richtingen van het kruis in (ook schuin).
+                    // Schuin alleen tussen ongeveer 30 en 60 graden, zodat een iets scheve duim recht blijft.
                     val nx = vx / len
                     val ny = vy / len
-                    if (nx > 0.38f) now[7] = 1
-                    if (nx < -0.38f) now[6] = 1
-                    if (ny > 0.38f) now[5] = 1
-                    if (ny < -0.38f) now[4] = 1
+                    if (nx > 0.5f) now[7] = 1
+                    if (nx < -0.5f) now[6] = 1
+                    if (ny > 0.5f) now[5] = 1
+                    if (ny < -0.5f) now[4] = 1
                 }
             }
             // knoppen: elke vinger die niet op een stick zit
