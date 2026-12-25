@@ -57,6 +57,19 @@ object Updater {
         }
     }
 
+    /**
+     * Stil kijken bij het starten van de app. Alleen als er iets nieuws is komt de vraag in beeld;
+     * geen nieuwe versie of geen verbinding merk je niet. Even wachten, zodat het opstartscherm eerst uitspeelt.
+     */
+    fun checkOnStart(a: AppCompatActivity) {
+        main.postDelayed({
+            io.execute {
+                val r = try { if (isTv(a)) latestTv() else latest() } catch (e: Exception) { return@execute }
+                main.post { if (!a.isFinishing && !a.isDestroyed && r.build > installedBuild(a)) show(a, r) }
+            }
+        }, 3000)
+    }
+
     private fun latest(): Release {
         val c = URL("https://api.github.com/repos/$REPO/releases?per_page=30").openConnection() as HttpURLConnection
         c.connectTimeout = 15000

@@ -631,7 +631,10 @@ class LibraryActivity : AppCompatActivity() {
         refreshFavs()
         showSystems()
         loadPlatforms()
-        if (savedInstanceState == null) Splash.show(this)
+        if (savedInstanceState == null) {
+            Splash.show(this)
+            Updater.checkOnStart(this)
+        }
     }
 
     override fun onResume() {

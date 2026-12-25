@@ -79,7 +79,10 @@ class HomeActivity : AppCompatActivity() {
         }
         build()
         load()
-        if (savedInstanceState == null) Splash.show(this)
+        if (savedInstanceState == null) {
+            Splash.show(this)
+            Updater.checkOnStart(this)
+        }
     }
 
     override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
