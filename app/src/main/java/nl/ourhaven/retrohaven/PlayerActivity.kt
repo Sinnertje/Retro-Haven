@@ -104,6 +104,21 @@ class PlayerActivity : AppCompatActivity() {
     private fun slotFile(slot: Int): java.io.File =
         if (slot < 0) java.io.File(cacheDir, "resume.state") else Slots.state(this, romId, slot)
 
+    /**
+     * De nieuwste save state van deze game, of null als de opslag van het spel zelf nieuwer is (of er geen state is).
+     * Bij afsluiten worden beide soms vlak na elkaar geschreven, daarom twee minuten speling.
+     */
+    private fun newestState(base: String, token: String): SaveItem? {
+        val items = try { Api.saveItems(base, token, romId) } catch (e: Exception) { return null }
+        val state = items.filter { it.kind == "state" && it.url != null }.maxByOrNull { it.sortKey } ?: return null
+        val save = items.filter { it.kind == "save" }.maxByOrNull { it.sortKey } ?: return state
+        val format = java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", java.util.Locale.US)
+        fun time(i: SaveItem) = try { format.parse(i.sortKey.take(19))?.time } catch (e: Exception) { null }
+        val a = time(state) ?: return null
+        val b = time(save) ?: return state
+        return if (a >= b - 120_000) state else null
+    }
+
     /** Zet de gekozen stand in het draaiende spel. Even wachten, want RomM laadt na de start zelf ook nog iets. */
     private fun applyResume() {
         if (!resumeReady) return
@@ -198,10 +213,10 @@ class PlayerActivity : AppCompatActivity() {
         gameTitle = gameName
         val coverUrl = intent.getStringExtra("cover")
         val baseHost = java.net.URI(base).host
-        // Staat er al een bewaarstand? Dan drukken we niet zelf op Play, zodat de keuzelijst van RomM zichtbaar blijft.
+        // Alleen als er bewust om de RomM-pagina gevraagd is (hasSave), drukken we niet zelf op Play.
         resumeUrl = intent.getStringExtra("stateUrl")
         resumeUntil = Long.MAX_VALUE
-        val hasSave = if (intent.hasExtra("hasSave")) intent.getBooleanExtra("hasSave", false) else Local.hasSave(this, romId)
+        val hasSave = intent.getBooleanExtra("hasSave", false)
 
         game = Game(romId, gameName, coverUrl, intent.getIntExtra("pid", -1))
         if (savedInstanceState == null) {
@@ -443,7 +458,12 @@ class PlayerActivity : AppCompatActivity() {
 
         startedAt = System.currentTimeMillis()
         Thread {
-            val core = intent.getStringExtra("stateCore")?.takeIf { it.isNotBlank() }
+            var core = intent.getStringExtra("stateCore")?.takeIf { it.isNotBlank() }
+            // Verder waar je was (ook vanaf de TV): de nieuwste save state, als die niet ouder is dan de opslag van het spel.
+            if (resumeUrl == null && !hasSave) newestState(base, token)?.let {
+                resumeUrl = it.url
+                core = it.emulator.takeIf { e -> e.isNotBlank() }
+            }
             val options = Play.load(base, token, romId)
             val script = options?.let { Play.script(this, romId, it, core) }
             resumeUrl?.let { url ->
