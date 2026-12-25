@@ -252,6 +252,8 @@ class LibraryActivity : AppCompatActivity() {
             }
         }
     }
+    /** Zo vaak staat de rij systemen achter elkaar in de draaimolen. */
+    private val LOOPS = 1000
     /** Laat het startscherm van Console Pictures per heel scherm verspringen: plaat of Continue playing. */
     private val homeSnap = PagerSnapHelper()
     /** De draaimolen met systemen in het thema Console Pictures. */
@@ -692,7 +694,15 @@ class LibraryActivity : AppCompatActivity() {
         shown.clear()
         shown.addAll(platforms.filter { !hiddenIds.contains(it.id) })
         platformAdapter.notifyDataSetChanged()
+        // Welk systeem staat er nu in beeld? Dat blijft staan nadat de lijst ververst is.
+        val lm = pager.layoutManager as LinearLayoutManager
+        val current = (lm.findViewByPosition(lm.findFirstVisibleItemPosition()) as? SystemPage)?.systemId
         pageAdapter.notifyDataSetChanged()
+        // De draaimolen gaat rond: begin halverwege de lange rij, dan kun je beide kanten op.
+        if (shown.size > 1) {
+            val at = shown.indexOfFirst { it.id == current }.coerceAtLeast(0)
+            lm.scrollToPositionWithOffset(shown.size * (LOOPS / 2) + at, 0)
+        }
     }
 
     private fun statusForSystems(): String? = when {
@@ -2085,13 +2095,15 @@ class LibraryActivity : AppCompatActivity() {
     }
 
     private inner class PageAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
-        override fun getItemCount() = shown.size
+        // Dezelfde systemen heel vaak achter elkaar: zo lijkt de draaimolen geen begin of eind te hebben.
+        override fun getItemCount() = if (shown.size > 1) shown.size * LOOPS else shown.size
         override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RecyclerView.ViewHolder =
             object : RecyclerView.ViewHolder(SystemPage(this@LibraryActivity)) {}
         override fun onBindViewHolder(h: RecyclerView.ViewHolder, pos: Int) {
-            val p = shown[pos]
+            val at = pos % shown.size
+            val p = shown[at]
             val page = h.itemView as SystemPage
-            page.bind(p, pos, shown.size, Local.recentFor(this@LibraryActivity, p.id).isNotEmpty(), base, token)
+            page.bind(p, at, shown.size, Local.recentFor(this@LibraryActivity, p.id).isNotEmpty(), base, token)
             page.onColor = { updateHomeColor() }
             page.setOnClickListener { openPlatform(p) }
             page.setOnLongClickListener { confirmHide(p); true }
