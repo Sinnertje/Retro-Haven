@@ -119,6 +119,11 @@ object Pads {
                 row3(listOf("A", "B", "C"), listOf(Y, B, A), 0.16f, 0.19f) +
                 pills("MODE", SELECT, "START", START)
         )
+        // Standaard Mega Drive-controller met 3 knoppen (A, B, C en Start).
+        "md3" -> PadSpec(
+            "Mega Drive", 1f,
+            listOf<El>(DpadEl(Anchor.L)) + row3(listOf("A", "B", "C"), listOf(Y, B, A), 0f, 0.19f) + startOnly()
+        )
         // De Master System en SG-1000 hebben geen Start: "Press Start" is daar knop 1, en het libretro-Start-signaal is Pauze.
         "ms" -> PadSpec("Master System", 1f, listOf<El>(DpadEl(Anchor.L)) + two("1", "2") + pills("PAUSE", START, "START", B))
         "gg" -> PadSpec("Game Gear", 1f, listOf<El>(DpadEl(Anchor.L)) + two("1", "2") + startOnly())

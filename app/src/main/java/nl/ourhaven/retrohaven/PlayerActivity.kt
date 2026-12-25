@@ -672,6 +672,13 @@ class PlayerActivity : AppCompatActivity() {
             item("✋", "Edit touch buttons", "Drag and resize") { startEditButtons() }
             item("🕹", "Controller", (if (padMode() == 1) "Own controller" else if (padMode() == 2) "Own, mirrored" else "RomM's buttons")) { showControllerSheet() }
             item("🎮", "Touch buttons", "Opacity and vibration") { showTouchSettings() }
+            if (padSpec?.name == "Mega Drive" && (flexTop > 0 || padMode() > 0)) {
+                val six = Local.getInt(this@PlayerActivity, "md6_$romId", 0) == 1
+                toggle("🥊", "6 buttons", six, "X, Y, Z and Mode, for this game") {
+                    Local.setInt(this@PlayerActivity, "md6_$romId", if (six) 0 else 1)
+                    updateController()
+                }
+            }
             toggle("📱", "Folded mode", flexOn, "Controller on the bottom half") {
                 Local.setInt(this@PlayerActivity, "flex", if (flexOn) 0 else 1)
                 applyFlex(if (!flexOn && foldTop > 0) foldTop else -1)
@@ -1243,6 +1250,10 @@ class PlayerActivity : AppCompatActivity() {
 
     private fun padOn(): Boolean = flexTop <= 0 && padSpec != null && padMode() > 0
 
+    /** Mega Drive heeft standaard 3 knoppen; 6 knoppen kies je per game in het menu. */
+    private fun shownPad(): PadSpec? =
+        if (padSpec?.name == "Mega Drive" && Local.getInt(this, "md6_$romId", 0) == 0) Pads.spec("md3") else padSpec
+
     private fun updateController() {
         if (!::controller.isInitialized) return
         val mode = padMode()
@@ -1252,7 +1263,7 @@ class PlayerActivity : AppCompatActivity() {
             controller.visibility = View.GONE
             web.layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         } else if (flexTop > 0) {
-            controller.configure(padSpec, mode == 2, move, null)
+            controller.configure(shownPad(), mode == 2, move, null)
             controller.visibility = View.VISIBLE
             if (dsBoth()) {
                 web.layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
@@ -1269,7 +1280,7 @@ class PlayerActivity : AppCompatActivity() {
                 Gravity.BOTTOM
             )
             if (!editingPad) padGameScope = Local.hasGameLayout(this, romId, padOrient())
-            controller.configure(padSpec, mode == 2, move, Local.padLayout(this, romId, pid, padOrient()))
+            controller.configure(shownPad(), mode == 2, move, Local.padLayout(this, romId, pid, padOrient()))
             controller.visibility = View.VISIBLE
             val topH = if (!land && scrPos() == 1) (dm.heightPixels * 0.5f).toInt() else ViewGroup.LayoutParams.MATCH_PARENT
             web.layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, topH)
@@ -1352,7 +1363,7 @@ class PlayerActivity : AppCompatActivity() {
         } else {
             Local.clearPadLayout(this, "g$romId", padOrient())
             padGameScope = false
-            controller.configure(padSpec, padMode() == 2, moveFor(pid), Local.padLayout(this, romId, pid, padOrient()))
+            controller.configure(shownPad(), padMode() == 2, moveFor(pid), Local.padLayout(this, romId, pid, padOrient()))
             controller.setEditing(true)
             Toast.makeText(this, "This game uses the system layout again", Toast.LENGTH_SHORT).show()
         }
@@ -1364,7 +1375,7 @@ class PlayerActivity : AppCompatActivity() {
         if (padGameScope) {
             Local.clearPadLayout(this, "g$romId", padOrient())
             padGameScope = false
-            controller.configure(padSpec, padMode() == 2, moveFor(pid), Local.padLayout(this, romId, pid, padOrient()))
+            controller.configure(shownPad(), padMode() == 2, moveFor(pid), Local.padLayout(this, romId, pid, padOrient()))
             controller.setEditing(true)
             Toast.makeText(this, "This game uses the system layout again", Toast.LENGTH_SHORT).show()
         } else {

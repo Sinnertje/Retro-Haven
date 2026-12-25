@@ -13,7 +13,7 @@ android {
         targetSdk = 34
         // Op GitHub is het versienummer gelijk aan het buildnummer (zie de workflow), zodat de app zelf kan vergelijken.
         versionCode = (project.findProperty("buildNumber") as String?)?.toIntOrNull() ?: 8
-        versionName = "0.19.0"
+        versionName = "0.20.0"
     }
 
     // Code die de telefoon-app en de TV-app delen.
