@@ -75,6 +75,13 @@ class PlayerActivity : AppCompatActivity() {
     private var soundOn = true
     private var orientationChoice = 0 // 0 automatisch, 1 liggend, 2 rechtop
     private var startedAt = 0L
+    // ---- laadbalk op het opstartscherm ----
+    private lateinit var loadBar: ProgressBar
+    private lateinit var loadText: TextView
+    private lateinit var loadInfo: TextView
+    /** Grootte van het bestand dat nu binnenkomt (emulator, BIOS of game); 0 = onbekend. */
+    @Volatile private var loadTotal = 0L
+    private var loadState = ""
     private var romId = -1
     private var hintShown = false
     private var game: Game? = null
@@ -415,13 +422,19 @@ class PlayerActivity : AppCompatActivity() {
                         c.setRequestProperty(k, v)
                     }
                     c.setRequestProperty("Authorization", "Bearer $token")
+                    // Grote bestanden niet ingepakt ophalen, dan weten we de grootte (voor de laadbalk).
+                    val path = u.path ?: ""
+                    val big = path.contains("/content") || path.contains("/cores/")
+                    if (big) c.setRequestProperty("Accept-Encoding", "identity")
                     val code = c.responseCode
                     if (code in 300..399) return null
+                    if (big && code < 400) loadTotal = c.contentLengthLong.coerceAtLeast(0L)
                     val stream = if (code < 400) c.inputStream else (c.errorStream ?: return null)
                     val ct = c.contentType ?: "application/octet-stream"
                     val mime = ct.substringBefore(';').trim()
                     val enc = Regex("charset=([^;]+)", RegexOption.IGNORE_CASE).find(ct)?.groupValues?.get(1)?.trim()
-                    val skip = setOf("content-type", "content-encoding", "content-length", "transfer-encoding", "set-cookie")
+                    val skip = setOf("content-type", "content-encoding", "transfer-encoding", "set-cookie") +
+                        if (big) emptySet() else setOf("content-length")
                     val headers = HashMap<String, String>()
                     for ((k, v) in c.headerFields) {
                         if (k == null || v == null || k.lowercase() in skip) continue
@@ -551,17 +564,30 @@ class PlayerActivity : AppCompatActivity() {
             gravity = Gravity.CENTER
             maxLines = 2
         })
-        col.addView(ProgressBar(this).apply {
+        loadBar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+            max = 100
             isIndeterminate = true
             indeterminateTintList = ColorStateList.valueOf(C.ORANGE)
-            layoutParams = LinearLayout.LayoutParams(dp(30), dp(30)).apply { topMargin = dp(18) }
-        })
-        col.addView(TextView(this).apply {
+            progressTintList = ColorStateList.valueOf(C.ORANGE)
+            progressBackgroundTintList = ColorStateList.valueOf(C.MUTED)
+            layoutParams = LinearLayout.LayoutParams(dp(240), dp(12)).apply { topMargin = dp(20) }
+        }
+        col.addView(loadBar)
+        loadText = TextView(this).apply {
             text = T.loading()
             textSize = 14f
+            setTextColor(C.TEXT)
+            gravity = Gravity.CENTER
+            setPadding(0, dp(10), 0, 0)
+        }
+        col.addView(loadText)
+        loadInfo = TextView(this).apply {
+            textSize = 13f
             setTextColor(C.MUTED)
-            setPadding(0, dp(8), 0, 0)
-        })
+            gravity = Gravity.CENTER
+            setPadding(0, dp(2), 0, 0)
+        }
+        col.addView(loadInfo)
         val tips = listOf(
             "Tip: press back during a game to pause.",
             "Tip: auto-save keeps your progress when you quit.",
@@ -613,13 +639,57 @@ class PlayerActivity : AppCompatActivity() {
     private val checkStarted = object : Runnable {
         override fun run() {
             if (overlayGone || isFinishing) return
-            val waited = System.currentTimeMillis() - startedAt
             web.evaluateJavascript(
                 "(function(){var c=document.querySelector('canvas');return !!(c && c.width>0 && c.offsetParent!==null);})()"
             ) { result ->
-                if (result == "true" || waited > 30000) hideOverlay() else main.postDelayed(this, 700)
+                if (overlayGone) return@evaluateJavascript
+                // Zolang er voortgang is blijft het scherm staan; na 30 seconden stilte gaat het toch weg.
+                if (result == "true" || System.currentTimeMillis() - startedAt > 30000) hideOverlay()
+                else {
+                    web.evaluateJavascript(LOAD_STATE) { r ->
+                        val state = try { org.json.JSONObject(r ?: "") } catch (e: Exception) { null }
+                        if (state != null && !overlayGone) showLoad(state)
+                    }
+                    main.postDelayed(this, 700)
+                }
             }
         }
+    }
+
+    /** Vertaalt de laadmelding van de speler naar een stap, een percentage en de MB's. */
+    private fun showLoad(state: org.json.JSONObject) {
+        val key = state.optString("key")
+        val rest = state.optString("rest")
+        if (key + rest != loadState) {
+            loadState = key + rest
+            startedAt = System.currentTimeMillis()
+        }
+        if (key.isEmpty()) return
+        val what = when {
+            key.endsWith("Core") -> "emulator"
+            key.endsWith("BIOS") -> "BIOS"
+            key.endsWith("State") -> "save state"
+            key.endsWith("Patch") -> "patch"
+            else -> "game"
+        }
+        var percent = Regex("(\\d+)\\s*%").find(rest)?.groupValues?.get(1)?.toIntOrNull()?.coerceIn(0, 100)
+        var info = ""
+        val mb = Regex("([\\d.]+)\\s*MB").find(rest)?.groupValues?.get(1)?.toDoubleOrNull()
+        if (mb != null) {
+            val all = loadTotal / 1048576.0
+            if (all > 0 && all >= mb) {
+                percent = (mb * 100 / all).toInt().coerceIn(0, 100)
+                info = "$percent%  -  ${mb.toInt()} of ${all.toInt()} MB"
+            } else {
+                info = "${mb.toInt()} MB"
+            }
+        }
+        val done = percent == 100 && key == "Download Game Data"
+        loadText.text = if (done) "Starting game" else (if (key.startsWith("Decompress")) "Unpacking " else "Downloading ") + what
+        val p = if (done) null else percent
+        loadBar.isIndeterminate = p == null
+        if (p != null) loadBar.progress = p
+        loadInfo.text = info.ifEmpty { if (p != null) "$p%" else "" }
     }
 
     private fun hideOverlay() {
@@ -1828,5 +1898,22 @@ class PlayerActivity : AppCompatActivity() {
             web.destroy()
         }
         super.onDestroy()
+    }
+
+    companion object {
+        private const val LOAD_STATE = """(function(){
+  var e = window.EJS_emulator;
+  if (!e) return {};
+  // textElem wordt pas leeggemaakt nadat de game gestart is; soms komt 'started' daarna niet meer.
+  if (e.started || e.textElem === null) return {started: true};
+  var t = e.textElem ? (e.textElem.innerText || '') : '';
+  if (e.failedToStart) return {error: t || 'The emulator failed to start.'};
+  var keys = ['Download Game Core','Decompress Game Core','Download Game BIOS','Decompress Game BIOS','Download Game Data','Decompress Game Data','Download Game State','Download Game Patch','Decompress Game Patch','Download Game Parent','Decompress Game Parent'];
+  for (var i = 0; i < keys.length; i++) {
+    var l = e.localization(keys[i]);
+    if (t.indexOf(l) === 0) return {key: keys[i], rest: t.slice(l.length)};
+  }
+  return {};
+})()"""
     }
 }
