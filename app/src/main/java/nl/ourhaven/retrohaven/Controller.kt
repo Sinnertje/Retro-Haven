@@ -47,6 +47,12 @@ class ControllerView(context: Context, private val onInput: (Int, Int) -> Unit) 
     private var spec: PadSpec = Pads.spec("snes")!!
     private var mirror = false
     private var move = 0
+    /** Uiterlijk van het vaste kruis: 0 klassiek kruis, 1 losse knoppen, 2 ronde schijf, 3 ring met pijlen. */
+    var dpadStyle = 2
+        set(value) {
+            field = value
+            invalidate()
+        }
     private val items = ArrayList<Item>()
     private val cur = IntArray(32)
     // eigen indeling: sleutel -> [x (0..1 of -1), y (0..1 of -1), grootte, verborgen (0/1)]
@@ -369,7 +375,8 @@ class ControllerView(context: Context, private val onInput: (Int, Int) -> Unit) 
 
     // ---------- aanraken ----------
 
-    private fun isStickLike(it: Item): Boolean = it.el is StickEl || (it.el is DpadEl && move >= 1)
+    /** Onderdelen die de vinger vasthouden die erop begon: de sticks en het kruis. */
+    private fun isStickLike(it: Item): Boolean = it.el is StickEl || it.el is DpadEl
 
     private fun hitItem(it: Item, x: Float, y: Float): Boolean = when (it.el) {
         is DpadEl -> hypot(x - it.cx, y - it.cy) < it.r * 1.35f
@@ -400,9 +407,8 @@ class ControllerView(context: Context, private val onInput: (Int, Int) -> Unit) 
         return when (it.el) {
             is StickEl -> hitItem(it, x, y)
             is DpadEl -> when (move) {
-                1, 3 -> hitItem(it, x, y)
                 2 -> inFloatZone(x, y) && !otherHit(x, y)
-                else -> false
+                else -> hitItem(it, x, y)
             }
             else -> false
         }
@@ -469,7 +475,7 @@ class ControllerView(context: Context, private val onInput: (Int, Int) -> Unit) 
                         if (vx > 0) now[el.axis] = (vx * 32767).toInt() else now[el.axis + 1] = (-vx * 32767).toInt()
                         if (vy > 0) now[el.axis + 2] = (vy * 32767).toInt() else now[el.axis + 3] = (-vy * 32767).toInt()
                     }
-                } else if (len > 0.3f) {
+                } else if (len > (if (move == 0) 0.18f else 0.3f)) {
                     // duimstick in plaats van kruis: drukt de richtingen van het kruis in (ook schuin).
                     // Schuin alleen tussen ongeveer 30 en 60 graden, zodat een iets scheve duim recht blijft.
                     val nx = vx / len
@@ -489,19 +495,7 @@ class ControllerView(context: Context, private val onInput: (Int, Int) -> Unit) 
                 for (it in items) {
                     if (it.hidden) continue
                     when (val el = it.el) {
-                        is DpadEl -> if (move == 0) {
-                            val vx = x - it.cx
-                            val vy = y - it.cy
-                            val dist = hypot(vx, vy)
-                            if (dist < it.r * 1.35f && dist > it.r * 0.18f) {
-                                val nx = vx / dist
-                                val ny = vy / dist
-                                if (nx > 0.38f) now[7] = 1
-                                if (nx < -0.38f) now[6] = 1
-                                if (ny > 0.38f) now[5] = 1
-                                if (ny < -0.38f) now[4] = 1
-                            }
-                        }
+                        is DpadEl -> {}
                         is BtnEl -> if (hitItem(it, x, y)) now[el.idx] = if (el.idx >= 16) 32767 else 1
                         is PillEl -> if (hitItem(it, x, y)) now[el.idx] = 1
                         is StickEl -> {}
@@ -699,26 +693,95 @@ class ControllerView(context: Context, private val onInput: (Int, Int) -> Unit) 
         c.drawCircle(bx - ball * 0.34f, by - ball * 0.38f, ball * 0.18f, p)
     }
 
+    /** Vast kruis in de gekozen stijl. Getekend in een vlak van 100 x 100 met het midden op 50,50. */
     private fun drawDpad(c: Canvas, it: Item) {
-        val dx = it.cx
-        val dy = it.cy
-        val dr = it.r
-        fill.color = Color.argb(70, Color.red(C.CARD), Color.green(C.CARD), Color.blue(C.CARD))
-        c.drawCircle(dx, dy, dr * 1.1f, fill)
-        c.drawCircle(dx, dy, dr * 1.1f, line)
-        val arm = dr * 0.55f
-        val wide = dr * 0.34f
-        for (idx in 4..7) {
-            base(cur[idx] != 0)
-            val p = Path()
-            when (idx) {
-                4 -> { p.moveTo(dx, dy - dr * 0.95f); p.lineTo(dx - wide, dy - arm * 0.3f); p.lineTo(dx + wide, dy - arm * 0.3f) }
-                5 -> { p.moveTo(dx, dy + dr * 0.95f); p.lineTo(dx - wide, dy + arm * 0.3f); p.lineTo(dx + wide, dy + arm * 0.3f) }
-                6 -> { p.moveTo(dx - dr * 0.95f, dy); p.lineTo(dx - arm * 0.3f, dy - wide); p.lineTo(dx - arm * 0.3f, dy + wide) }
-                else -> { p.moveTo(dx + dr * 0.95f, dy); p.lineTo(dx + arm * 0.3f, dy - wide); p.lineTo(dx + arm * 0.3f, dy + wide) }
+        val s = it.r * 2.3f / 100f
+        val oldWidth = line.strokeWidth
+        line.strokeWidth = oldWidth / s
+        c.save()
+        c.translate(it.cx - 50f * s, it.cy - 50f * s)
+        c.scale(s, s)
+        // boven, rechts, onder, links: telkens een kwartslag gedraaid
+        val dirs = intArrayOf(4, 7, 5, 6)
+        fun each(draw: (Boolean) -> Unit) {
+            for (i in 0..3) {
+                c.save()
+                c.rotate(i * 90f, 50f, 50f)
+                draw(cur[dirs[i]] != 0)
+                c.restore()
             }
-            p.close()
-            c.drawPath(p, fill)
         }
+        fun solid(path: Path, on: Boolean) {
+            base(on)
+            c.drawPath(path, fill)
+            c.drawPath(path, line)
+        }
+        fun arrow(top: Float, half: Float, height: Float) {
+            fill.color = Color.argb(215, Color.red(text.color), Color.green(text.color), Color.blue(text.color))
+            c.drawPath(Path().apply { moveTo(50f, top); lineTo(50f + half, top + height); lineTo(50f - half, top + height); close() }, fill)
+        }
+        fun disc(radius: Float, alpha: Int) {
+            fill.color = Color.argb(alpha, Color.red(C.CARD), Color.green(C.CARD), Color.blue(C.CARD))
+            c.drawCircle(50f, 50f, radius, fill)
+            c.drawCircle(50f, 50f, radius, line)
+        }
+        when (dpadStyle) {
+            0 -> {
+                solid(crossPath(), false)
+                each { on ->
+                    if (on) {
+                        base(true)
+                        c.drawRoundRect(37f, 5f, 63f, 36f, 3f, 3f, fill)
+                    }
+                    arrow(11f, 7f, 10f)
+                }
+                disc(8f, 220)
+            }
+            1 -> each { on ->
+                solid(Path().apply {
+                    moveTo(34f, 6f); quadTo(34f, 2f, 38f, 2f); lineTo(62f, 2f); quadTo(66f, 2f, 66f, 6f)
+                    lineTo(66f, 28f); lineTo(50f, 44f); lineTo(34f, 28f); close()
+                }, on)
+                arrow(9f, 7f, 10f)
+            }
+            3 -> {
+                disc(47f, 150)
+                val ring = RectF(3f, 3f, 97f, 97f)
+                each { on ->
+                    if (on) {
+                        base(true)
+                        c.drawArc(ring, 236f, 68f, true, fill)
+                    }
+                    arrow(9f, 10f, 13f)
+                }
+                disc(20f, 230)
+            }
+            else -> {
+                disc(47f, 90)
+                c.save()
+                c.scale(0.8f, 0.8f, 50f, 50f)
+                solid(crossPath(), false)
+                c.restore()
+                each { on ->
+                    if (on) {
+                        base(true)
+                        c.drawRoundRect(40f, 14f, 60f, 39f, 3f, 3f, fill)
+                    }
+                    arrow(17f, 7f, 10f)
+                }
+                disc(10f, 230)
+            }
+        }
+        c.restore()
+        line.strokeWidth = oldWidth
+    }
+
+    /** De plusvorm van een kruis, in het vlak van 100 x 100. */
+    private fun crossPath() = Path().apply {
+        moveTo(36f, 8f); quadTo(36f, 4f, 40f, 4f); lineTo(60f, 4f); quadTo(64f, 4f, 64f, 8f)
+        lineTo(64f, 36f); lineTo(92f, 36f); quadTo(96f, 36f, 96f, 40f); lineTo(96f, 60f); quadTo(96f, 64f, 92f, 64f)
+        lineTo(64f, 64f); lineTo(64f, 92f); quadTo(64f, 96f, 60f, 96f); lineTo(40f, 96f); quadTo(36f, 96f, 36f, 92f)
+        lineTo(36f, 64f); lineTo(8f, 64f); quadTo(4f, 64f, 4f, 60f); lineTo(4f, 40f); quadTo(4f, 36f, 8f, 36f)
+        lineTo(36f, 36f); close()
     }
 }

@@ -1338,6 +1338,7 @@ class PlayerActivity : AppCompatActivity() {
         val mode = padMode()
         val pid = game?.platformId ?: -1
         val move = moveFor(pid)
+        controller.dpadStyle = Local.getInt(this, "dpad_style", 2)
         if (!gameRunning) {
             controller.visibility = View.GONE
             web.layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
@@ -1566,6 +1567,15 @@ class PlayerActivity : AppCompatActivity() {
             choice("Arcade stick", eff == 3, "Red ball joystick, 8 directions", keepOpen = true) { Local.setPadMove(this@PlayerActivity, pid, 3); updateController() }
             if (spec.floating) {
                 choice("Floating thumbstick", eff == 2, "Appears under your thumb", keepOpen = true) { Local.setPadMove(this@PlayerActivity, pid, 2); updateController() }
+            }
+            header("D-pad style")
+            val style = Local.getInt(this@PlayerActivity, "dpad_style", 2)
+            listOf("Classic cross", "Separate buttons", "Round disc", "Ring with arrows").forEachIndexed { i, name ->
+                choice(name, eff == 0 && style == i, keepOpen = true) {
+                    Local.setInt(this@PlayerActivity, "dpad_style", i)
+                    Local.setPadMove(this@PlayerActivity, pid, 0)
+                    updateController()
+                }
             }
             header("Layout")
             item("✋", "Edit layout", "Drag, resize and hide buttons") { startEditPad() }
