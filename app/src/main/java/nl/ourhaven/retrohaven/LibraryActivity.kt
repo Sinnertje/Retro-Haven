@@ -280,6 +280,7 @@ class LibraryActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         Themes.apply(this)
         super.onCreate(savedInstanceState)
+        Updater.look = { Updater.Look(C.CARD, C.ORANGE, C.ON_CARD, C.ON_CARD_MUTED) }
         Themes.bars(this, C.BAR)
 
         val t = Store.token(this)

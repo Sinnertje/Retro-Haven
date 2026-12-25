@@ -1,20 +1,33 @@
 package nl.ourhaven.retrohaven
 
+import android.app.Dialog
 import android.content.Context
 import android.content.Intent
+import android.content.res.ColorStateList
+import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.ColorDrawable
+import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.StateListDrawable
 import android.net.Uri
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
+import android.view.Gravity
+import android.view.View
 import android.view.ViewGroup
+import android.view.Window
+import android.view.WindowManager
+import android.widget.ScrollView
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.TextView
 import android.widget.Toast
-import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.FileProvider
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import org.json.JSONObject
 import java.io.File
 import java.net.HttpURLConnection
@@ -27,7 +40,16 @@ object Updater {
     private val io = Executors.newSingleThreadExecutor()
     private val main = Handler(Looper.getMainLooper())
 
-    private class Release(val build: Long, val url: String, val size: Long)
+    private class Release(val build: Long, val url: String, val size: Long, val notes: List<String>)
+
+    /** De kleuren van het updatescherm. De telefoon-app geeft hier de kleuren van het gekozen thema door. */
+    class Look(val card: Int, val accent: Int, val text: Int, val muted: Int)
+    var look: () -> Look = { Look(Color.rgb(21, 18, 42), Color.rgb(240, 138, 60), Color.WHITE, Color.rgb(160, 157, 184)) }
+
+    /** De regels van "What's new": de tekst van de release, een regel per nieuwtje. */
+    private fun notesOf(o: JSONObject): List<String> =
+        if (o.isNull("body")) emptyList()
+        else o.optString("body").lines().map { it.trim().removePrefix("-").removePrefix("•").trim() }.filter { it.isNotEmpty() }.take(8)
 
     /** De TV-app heeft een eigen vaste release (tag "tv"), de telefoon-app de genummerde releases. */
     private fun isTv(c: Context) = c.packageName.endsWith(".tv")
@@ -89,7 +111,7 @@ object Updater {
             for (i in 0 until assets.length()) {
                 val a = assets.getJSONObject(i)
                 if (a.optString("name") == "RetroHaven.apk") {
-                    best = Release(n, a.getString("browser_download_url"), a.optLong("size", 0L))
+                    best = Release(n, a.getString("browser_download_url"), a.optLong("size", 0L), notesOf(o))
                     break
                 }
             }
@@ -109,7 +131,7 @@ object Updater {
         val assets = o.getJSONArray("assets")
         for (i in 0 until assets.length()) {
             val a = assets.getJSONObject(i)
-            if (a.optString("name") == "RetroHavenTV.apk") return Release(n, a.getString("browser_download_url"), a.optLong("size", 0L))
+            if (a.optString("name") == "RetroHavenTV.apk") return Release(n, a.getString("browser_download_url"), a.optLong("size", 0L), notesOf(o))
         }
         throw Exception("No TV APK found")
     }
@@ -119,27 +141,27 @@ object Updater {
     private fun show(a: AppCompatActivity, r: Release) {
         val mine = installedBuild(a)
         if (r.build <= mine) {
-            AlertDialog.Builder(a)
-                .setTitle("You're up to date")
-                .setMessage("Installed: version ${installedName(a)} (build $mine).\nLatest on GitHub: build ${r.build}.")
-                .setPositiveButton("OK", null)
-                .show()
+            Panel(a, "✅", "You're up to date", "Version ${installedName(a)} · build $mine").apply {
+                primary("OK") { close() }
+            }.show()
             return
         }
-        AlertDialog.Builder(a)
-            .setTitle("Update available")
-            .setMessage("Latest: build ${r.build}" + (if (r.size > 0) " (${mb(r.size)})" else "") + "\nInstalled: build $mine (version ${installedName(a)})")
-            .setPositiveButton("Download & install") { _, _ -> download(a, r) }
-            .setNegativeButton("Later", null)
-            .show()
+        val size = if (r.size > 0) "${mb(r.size)} · " else ""
+        Panel(a, "✨", "Build ${r.build}", "${size}you have build $mine").apply {
+            if (r.notes.isNotEmpty()) news(r.notes)
+            primary("Install") {
+                close()
+                download(a, r)
+            }
+            secondary("Later") { close() }
+        }.show()
     }
 
     private fun download(a: AppCompatActivity, r: Release) {
         if (!a.packageManager.canRequestPackageInstalls()) {
-            AlertDialog.Builder(a)
-                .setTitle("One-time permission")
-                .setMessage("To install updates, Android needs your OK for Retro Haven to install apps. Tap Settings, switch it on, then come back and check for updates again.")
-                .setPositiveButton("Settings") { _, _ ->
+            Panel(a, "🔒", "One-time permission", "To install updates, Android needs your OK for Retro Haven to install apps. Tap Settings, switch it on, then come back and check for updates again.").apply {
+                primary("Settings") {
+                    close()
                     try {
                         a.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${a.packageName}")))
                     } catch (e: Exception) {
@@ -147,23 +169,14 @@ object Updater {
                         a.startActivity(Intent(Settings.ACTION_SECURITY_SETTINGS))
                     }
                 }
-                .setNegativeButton("Cancel", null)
-                .show()
+                secondary("Cancel") { close() }
+            }.show()
             return
         }
-        val bar = ProgressBar(a, null, android.R.attr.progressBarStyleHorizontal).apply { max = 100 }
-        val text = TextView(a).apply {
-            this.text = "Starting..."
-            setPadding(0, 0, 0, a.dp(10))
-        }
-        val box = LinearLayout(a).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(a.dp(24), a.dp(16), a.dp(24), a.dp(8))
-            addView(text, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-            addView(bar, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-        }
-        val dlg = AlertDialog.Builder(a).setTitle("Downloading update").setView(box).setCancelable(false).create()
-        dlg.show()
+        val panel = Panel(a, "⬇️", "Downloading build ${r.build}", "Starting...")
+        val bar = panel.progress()
+        val text = panel.subtitle
+        panel.show(cancelable = false)
         io.execute {
             try {
                 val dir = File(a.cacheDir, "updates")
@@ -200,15 +213,152 @@ object Updater {
                 }
                 if (f.length() < 100_000) throw Exception("The download looks incomplete")
                 main.post {
-                    dlg.dismiss()
+                    panel.close()
                     if (!a.isFinishing) install(a, f)
                 }
             } catch (e: Exception) {
                 main.post {
-                    dlg.dismiss()
+                    panel.close()
                     if (!a.isFinishing) Toast.makeText(a, "Download failed: ${e.message}", Toast.LENGTH_LONG).show()
                 }
             }
+        }
+    }
+
+    /** Paneel in de stijl van de app: onderin op de telefoon, in het midden op de TV. Ook met de controller te bedienen. */
+    private class Panel(private val a: AppCompatActivity, icon: String, title: String, sub: String) {
+        private val colors = look()
+        private val tv = isTv(a)
+        private val dialog = Dialog(a)
+        private var first: View? = null
+        private val box = LinearLayout(a).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(a.dp(20), a.dp(20), a.dp(20), a.dp(16))
+        }
+        val subtitle = TextView(a).apply {
+            text = sub
+            textSize = 13f
+            setTextColor(colors.muted)
+            setPadding(0, a.dp(2), 0, 0)
+        }
+
+        init {
+            val head = LinearLayout(a).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+            }
+            head.addView(TextView(a).apply {
+                text = icon
+                textSize = 22f
+                gravity = Gravity.CENTER
+                background = shape(tint(colors.accent, 45), 14)
+            }, LinearLayout.LayoutParams(a.dp(48), a.dp(48)).apply { marginEnd = a.dp(14) })
+            val texts = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
+            texts.addView(TextView(a).apply {
+                text = title
+                textSize = 19f
+                setTypeface(Typeface.DEFAULT, Typeface.BOLD)
+                setTextColor(colors.text)
+            })
+            texts.addView(subtitle)
+            head.addView(texts, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            box.addView(head, full())
+        }
+
+        private fun tint(color: Int, alpha: Int) = Color.argb(alpha, Color.red(color), Color.green(color), Color.blue(color))
+        private fun shape(color: Int, radius: Int) = GradientDrawable().apply { setColor(color); cornerRadius = a.dp(radius).toFloat() }
+        private fun full(top: Int = 0) = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = a.dp(top) }
+
+        fun news(lines: List<String>) {
+            val card = LinearLayout(a).apply {
+                orientation = LinearLayout.VERTICAL
+                background = shape(tint(colors.text, 18), 16)
+                setPadding(a.dp(14), a.dp(12), a.dp(14), a.dp(12))
+            }
+            card.addView(TextView(a).apply {
+                text = "WHAT'S NEW"
+                textSize = 11f
+                letterSpacing = 0.12f
+                setTypeface(Typeface.DEFAULT, Typeface.BOLD)
+                setTextColor(colors.accent)
+            })
+            for (l in lines) card.addView(TextView(a).apply {
+                text = "•  $l"
+                textSize = 14f
+                setTextColor(colors.text)
+                setPadding(0, a.dp(6), 0, 0)
+            })
+            box.addView(card, full(16))
+        }
+
+        fun progress(): ProgressBar {
+            val bar = ProgressBar(a, null, android.R.attr.progressBarStyleHorizontal).apply {
+                max = 100
+                progressTintList = ColorStateList.valueOf(colors.accent)
+            }
+            box.addView(bar, full(16))
+            return bar
+        }
+
+        private fun button(label: String, fill: Int, textColor: Int, action: () -> Unit): TextView = TextView(a).apply {
+            text = label
+            textSize = 16f
+            gravity = Gravity.CENTER
+            setTypeface(Typeface.DEFAULT, Typeface.BOLD)
+            setTextColor(textColor)
+            setPadding(a.dp(16), a.dp(13), a.dp(16), a.dp(13))
+            // met de controller zie je welke knop gekozen is aan de rand
+            background = StateListDrawable().apply {
+                addState(intArrayOf(android.R.attr.state_focused), shape(fill, 28).apply { setStroke(a.dp(3), colors.text) })
+                addState(intArrayOf(), shape(fill, 28))
+            }
+            isFocusable = true
+            isClickable = true
+            setOnClickListener { action() }
+        }
+
+        fun primary(label: String, action: () -> Unit) {
+            val b = button(label, colors.accent, Color.rgb(26, 13, 0), action)
+            first = b
+            box.addView(b, full(16))
+        }
+
+        fun secondary(label: String, action: () -> Unit) {
+            box.addView(button(label, Color.TRANSPARENT, colors.muted, action), full(4))
+        }
+
+        fun show(cancelable: Boolean = true) {
+            val r = a.dp(26).toFloat()
+            val scroll = ScrollView(a).apply {
+                isVerticalScrollBarEnabled = false
+                background = GradientDrawable().apply {
+                    setColor(colors.card or (0xFF shl 24))
+                    cornerRadii = if (tv) FloatArray(8) { r } else floatArrayOf(r, r, r, r, 0f, 0f, 0f, 0f)
+                    setStroke(a.dp(1), tint(colors.text, 40))
+                }
+                addView(box)
+            }
+            dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
+            dialog.setContentView(scroll)
+            dialog.setCancelable(cancelable)
+            val w = dialog.window!!
+            w.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+            w.setGravity(if (tv) Gravity.CENTER else Gravity.BOTTOM)
+            w.setLayout(minOf(a.resources.displayMetrics.widthPixels, a.dp(460)), WindowManager.LayoutParams.WRAP_CONTENT)
+            w.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+            w.setDimAmount(0.6f)
+            // de statusbalk niet laten terugkomen
+            w.addFlags(WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE)
+            dialog.show()
+            @Suppress("DEPRECATION")
+            w.decorView.systemUiVisibility = a.window.decorView.systemUiVisibility
+            WindowInsetsControllerCompat(w, w.decorView).hide(WindowInsetsCompat.Type.statusBars())
+            w.clearFlags(WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE)
+            first?.requestFocus()
+        }
+
+        fun close() {
+            try { dialog.dismiss() } catch (e: Exception) { }
         }
     }
 

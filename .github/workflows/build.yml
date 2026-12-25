@@ -42,6 +42,7 @@ jobs:
           target_commitish: ${{ github.sha }}
           name: Retro Haven build ${{ github.run_number }}
           files: RetroHaven.apk
+          body_path: release-notes.txt
 
       # Vaste release "tv": de downloadlink blijft zo altijd dezelfde.
       - name: TV-release bijwerken
@@ -53,6 +54,7 @@ jobs:
           prerelease: true
           make_latest: false
           files: RetroHavenTV.apk
+          body_path: release-notes-tv.txt
 
       - name: Pushover melding
         if: always()
