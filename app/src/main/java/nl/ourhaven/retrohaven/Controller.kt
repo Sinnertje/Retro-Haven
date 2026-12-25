@@ -35,6 +35,9 @@ class ControllerView(context: Context, private val onInput: (Int, Int) -> Unit) 
         var knobY = 0f
         var fx = 0f
         var fy = 0f
+        /** Plek bij het begin van het slepen. */
+        var sx = 0f
+        var sy = 0f
         var ptr = -1
         var hidden = false
         var spring: android.animation.ValueAnimator? = null
@@ -55,8 +58,29 @@ class ControllerView(context: Context, private val onInput: (Int, Int) -> Unit) 
     private var dragging = false
     private var dragX = 0f
     private var dragY = 0f
-    private var startCx = 0f
-    private var startCy = 0f
+
+    /** Bewerkstand: de actieknoppen (△○×□, A/B, ...) samen als één blok behandelen. */
+    var grouped = true
+        set(value) {
+            field = value
+            invalidate()
+            onSelected?.invoke()
+        }
+
+    private fun selectedItem(): Item? = items.firstOrNull { it.key == selectedKey }
+
+    /** Wat er nu samen geselecteerd is: een heel blok actieknoppen, of alleen het aangetikte onderdeel. */
+    private fun selection(): List<Item> {
+        val sel = selectedItem() ?: return emptyList()
+        return if (grouped && sel.el is BtnEl) items.filter { it.el is BtnEl } else listOf(sel)
+    }
+
+    /** Hoe ver een blok verschoven moet worden om in beeld te blijven: van..tot is wat het inneemt. */
+    private fun inside(from: Float, to: Float, size: Float): Float = when {
+        from < 0f -> -from
+        to > size -> size - to
+        else -> 0f
+    }
 
     /** Wordt aangeroepen als in de bewerkstand iets veranderd is (dan moet de indeling bewaard worden). */
     var onEdited: (() -> Unit)? = null
@@ -134,7 +158,8 @@ class ControllerView(context: Context, private val onInput: (Int, Int) -> Unit) 
     fun selectedHidden(): Boolean = selectedKey?.let { layout[it]?.get(3) == 1f } ?: false
 
     fun selectedLabel(): String {
-        val sel = items.firstOrNull { x -> x.key == selectedKey } ?: return ""
+        val sel = selectedItem() ?: return ""
+        if (selection().size > 1) return "Action buttons"
         return when (val el = sel.el) {
             is DpadEl -> "Move"
             is StickEl -> if (el.axis == 16) "Left stick" else "Right stick"
@@ -148,8 +173,27 @@ class ControllerView(context: Context, private val onInput: (Int, Int) -> Unit) 
     /** Maakt het geselecteerde onderdeel groter of kleiner. */
     fun editSize(delta: Float) {
         val k = selectedKey ?: return
-        val a = entry(k)
-        a[2] = (Math.round((a[2] + delta) * 100f) / 100f).coerceIn(0.5f, 2.2f)
+        val block = selection()
+        if (block.size > 1) {
+            // Het hele blok: knoppen en onderlinge afstand groeien even hard, zodat ze niet over elkaar vallen.
+            val f = if (delta > 0) 1.1f else 1f / 1.1f
+            if (block.any { (layout[it.key]?.get(2) ?: 1f) * f !in 0.5f..2.2f }) return
+            val mx = (block.minOf { it.cx - it.r } + block.maxOf { it.cx + it.r }) / 2f
+            val my = (block.minOf { it.cy - it.r } + block.maxOf { it.cy + it.r }) / 2f
+            val xs = block.map { mx + (it.cx - mx) * f }
+            val ys = block.map { my + (it.cy - my) * f }
+            val dx = inside(block.indices.minOf { xs[it] - block[it].r * f }, block.indices.maxOf { xs[it] + block[it].r * f }, width.toFloat())
+            val dy = inside(block.indices.minOf { ys[it] - block[it].r * f }, block.indices.maxOf { ys[it] + block[it].r * f }, height.toFloat())
+            block.forEachIndexed { i, item ->
+                val a = entry(item.key)
+                a[0] = (xs[i] + dx) / width
+                a[1] = (ys[i] + dy) / height
+                a[2] *= f
+            }
+        } else {
+            val a = entry(k)
+            a[2] = (Math.round((a[2] + delta) * 100f) / 100f).coerceIn(0.5f, 2.2f)
+        }
         place()
         invalidate()
         onEdited?.invoke()
@@ -165,9 +209,9 @@ class ControllerView(context: Context, private val onInput: (Int, Int) -> Unit) 
     }
 
     fun editToggleHidden() {
-        val k = selectedKey ?: return
-        val a = entry(k)
-        a[3] = if (a[3] == 1f) 0f else 1f
+        if (selectedKey == null) return
+        val hide = if (selectedHidden()) 0f else 1f
+        for (item in selection()) entry(item.key)[3] = hide
         place()
         invalidate()
         onSelected?.invoke()
@@ -515,28 +559,42 @@ class ControllerView(context: Context, private val onInput: (Int, Int) -> Unit) 
                 if (t != null) {
                     dragX = e.x
                     dragY = e.y
-                    startCx = t.cx
-                    startCy = t.cy
+                    for (item in items) {
+                        item.sx = item.cx
+                        item.sy = item.cy
+                    }
                 }
                 invalidate()
                 if (before != selectedKey) onSelected?.invoke()
             }
             MotionEvent.ACTION_MOVE -> if (dragging) {
-                val t = items.firstOrNull { it.key == selectedKey } ?: return true
-                t.cx = (startCx + e.x - dragX).coerceIn(0f, width.toFloat())
-                t.cy = (startCy + e.y - dragY).coerceIn(0f, height.toFloat())
-                t.fx = t.cx
-                t.fy = t.cy
-                if (t.el is PillEl) t.rect.set(t.cx - t.w / 2, t.cy - t.h / 2, t.cx + t.w / 2, t.cy + t.h / 2)
+                val block = selection()
+                if (block.isEmpty()) return true
+                var dx = e.x - dragX
+                var dy = e.y - dragY
+                if (block.size > 1) {
+                    // Het blok blijft als geheel binnen beeld, zodat de knoppen niet op elkaar geschoven worden.
+                    dx += inside(block.minOf { it.sx - it.r } + dx, block.maxOf { it.sx + it.r } + dx, width.toFloat())
+                    dy += inside(block.minOf { it.sy - it.r } + dy, block.maxOf { it.sy + it.r } + dy, height.toFloat())
+                }
+                for (t in block) {
+                    t.cx = (t.sx + dx).coerceIn(0f, width.toFloat())
+                    t.cy = (t.sy + dy).coerceIn(0f, height.toFloat())
+                    t.fx = t.cx
+                    t.fy = t.cy
+                    if (t.el is PillEl) t.rect.set(t.cx - t.w / 2, t.cy - t.h / 2, t.cx + t.w / 2, t.cy + t.h / 2)
+                }
                 invalidate()
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> if (dragging) {
                 dragging = false
-                val t = items.firstOrNull { it.key == selectedKey }
-                if (t != null && (abs(t.cx - startCx) > 1f || abs(t.cy - startCy) > 1f)) {
-                    val a = entry(t.key)
-                    a[0] = t.cx / width
-                    a[1] = t.cy / height
+                val moved = selection().filter { abs(it.cx - it.sx) > 1f || abs(it.cy - it.sy) > 1f }
+                if (moved.isNotEmpty()) {
+                    for (t in selection()) {
+                        val a = entry(t.key)
+                        a[0] = t.cx / width
+                        a[1] = t.cy / height
+                    }
                     onEdited?.invoke()
                 }
             }
@@ -558,6 +616,7 @@ class ControllerView(context: Context, private val onInput: (Int, Int) -> Unit) 
         dash.strokeWidth = 1.5f * d
         dash.pathEffect = DashPathEffect(floatArrayOf(8f * d, 6f * d), 0f)
         text.color = if (C.LIGHT) C.ON_CARD else C.TEXT
+        val marked = if (editing) selection().map { it.key }.toSet() else emptySet<String>()
         for (it in items) {
             if (it.hidden && !editing) continue
             val faded = it.hidden
@@ -583,8 +642,8 @@ class ControllerView(context: Context, private val onInput: (Int, Int) -> Unit) 
             }
             if (faded) c.restore()
             if (editing) {
-                dash.color = if (it.key == selectedKey) Color.WHITE else Color.argb(150, 255, 255, 255)
-                dash.strokeWidth = (if (it.key == selectedKey) 3f else 1.5f) * d
+                dash.color = if (it.key in marked) Color.WHITE else Color.argb(150, 255, 255, 255)
+                dash.strokeWidth = (if (it.key in marked) 3f else 1.5f) * d
                 if (it.el is PillEl) {
                     val g = 4f * d
                     c.drawRoundRect(it.rect.left - g, it.rect.top - g, it.rect.right + g, it.rect.bottom + g, it.h / 2 + g, it.h / 2 + g, dash)

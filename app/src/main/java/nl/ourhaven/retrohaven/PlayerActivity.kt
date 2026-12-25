@@ -98,6 +98,7 @@ class PlayerActivity : AppCompatActivity() {
     private var padGameScope = false
     private lateinit var padBar: LinearLayout
     private lateinit var padScopeBtn: TextView
+    private lateinit var padGroupBtn: TextView
     private lateinit var padHideBtn: TextView
     private lateinit var padSelText: TextView
     private var gameTitle = ""
@@ -327,7 +328,13 @@ class PlayerActivity : AppCompatActivity() {
             addView(pill("All −") { controller.editAll(-0.1f) })
             addView(pill("All +") { controller.editAll(0.1f) })
         }
+        padGroupBtn = pill("Buttons: together") {
+            val on = !controller.grouped
+            Local.setInt(this, "pad_group", if (on) 1 else 0)
+            controller.grouped = on
+        }
         val row3 = padRow().apply {
+            addView(padGroupBtn)
             addView(pill("Reset") { resetPadLayout() })
             addView(pill("Done") { finishEditPad() })
         }
@@ -1398,6 +1405,7 @@ class PlayerActivity : AppCompatActivity() {
         pauseJs(true)
         controller.onEdited = { savePad() }
         controller.onSelected = { updatePadBar() }
+        controller.grouped = Local.getInt(this, "pad_group", 1) == 1
         controller.setEditing(true)
         padBar.visibility = View.VISIBLE
         menuBtn.visibility = View.GONE
@@ -1417,6 +1425,7 @@ class PlayerActivity : AppCompatActivity() {
     }
 
     private fun updatePadBar() {
+        padGroupBtn.text = if (controller.grouped) "Buttons: together" else "Buttons: separate"
         padScopeBtn.text = if (padGameScope) "This game only" else "This system"
         padSelText.text = if (controller.hasSelection()) "Selected: ${controller.selectedLabel()}" else "Tap a button to select it"
         padHideBtn.text = if (controller.hasSelection() && controller.selectedHidden()) "Show" else "Hide"
