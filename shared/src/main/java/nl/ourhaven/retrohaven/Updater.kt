@@ -227,7 +227,7 @@ object Updater {
 
     /** Paneel in de stijl van de app: onderin op de telefoon, in het midden op de TV. Ook met de controller te bedienen. */
     private class Panel(private val a: AppCompatActivity, icon: String, title: String, sub: String) {
-        private val colors = look()
+        private val skin = look()
         private val tv = isTv(a)
         private val dialog = Dialog(a)
         private var first: View? = null
@@ -238,7 +238,7 @@ object Updater {
         val subtitle = TextView(a).apply {
             text = sub
             textSize = 13f
-            setTextColor(colors.muted)
+            setTextColor(skin.muted)
             setPadding(0, a.dp(2), 0, 0)
         }
 
@@ -251,14 +251,14 @@ object Updater {
                 text = icon
                 textSize = 22f
                 gravity = Gravity.CENTER
-                background = shape(tint(colors.accent, 45), 14)
+                background = shape(tint(skin.accent, 45), 14)
             }, LinearLayout.LayoutParams(a.dp(48), a.dp(48)).apply { marginEnd = a.dp(14) })
             val texts = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
             texts.addView(TextView(a).apply {
                 text = title
                 textSize = 19f
                 setTypeface(Typeface.DEFAULT, Typeface.BOLD)
-                setTextColor(colors.text)
+                setTextColor(skin.text)
             })
             texts.addView(subtitle)
             head.addView(texts, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
@@ -272,7 +272,7 @@ object Updater {
         fun news(lines: List<String>) {
             val card = LinearLayout(a).apply {
                 orientation = LinearLayout.VERTICAL
-                background = shape(tint(colors.text, 18), 16)
+                background = shape(tint(skin.text, 18), 16)
                 setPadding(a.dp(14), a.dp(12), a.dp(14), a.dp(12))
             }
             card.addView(TextView(a).apply {
@@ -280,12 +280,12 @@ object Updater {
                 textSize = 11f
                 letterSpacing = 0.12f
                 setTypeface(Typeface.DEFAULT, Typeface.BOLD)
-                setTextColor(colors.accent)
+                setTextColor(skin.accent)
             })
             for (l in lines) card.addView(TextView(a).apply {
                 text = "•  $l"
                 textSize = 14f
-                setTextColor(colors.text)
+                setTextColor(skin.text)
                 setPadding(0, a.dp(6), 0, 0)
             })
             box.addView(card, full(16))
@@ -294,7 +294,7 @@ object Updater {
         fun progress(): ProgressBar {
             val bar = ProgressBar(a, null, android.R.attr.progressBarStyleHorizontal).apply {
                 max = 100
-                progressTintList = ColorStateList.valueOf(colors.accent)
+                progressTintList = ColorStateList.valueOf(skin.accent)
             }
             box.addView(bar, full(16))
             return bar
@@ -309,7 +309,7 @@ object Updater {
             setPadding(a.dp(16), a.dp(13), a.dp(16), a.dp(13))
             // met de controller zie je welke knop gekozen is aan de rand
             background = StateListDrawable().apply {
-                addState(intArrayOf(android.R.attr.state_focused), shape(fill, 28).apply { setStroke(a.dp(3), colors.text) })
+                addState(intArrayOf(android.R.attr.state_focused), shape(fill, 28).apply { setStroke(a.dp(3), skin.text) })
                 addState(intArrayOf(), shape(fill, 28))
             }
             isFocusable = true
@@ -318,13 +318,13 @@ object Updater {
         }
 
         fun primary(label: String, action: () -> Unit) {
-            val b = button(label, colors.accent, Color.rgb(26, 13, 0), action)
+            val b = button(label, skin.accent, Color.rgb(26, 13, 0), action)
             first = b
             box.addView(b, full(16))
         }
 
         fun secondary(label: String, action: () -> Unit) {
-            box.addView(button(label, Color.TRANSPARENT, colors.muted, action), full(4))
+            box.addView(button(label, Color.TRANSPARENT, skin.muted, action), full(4))
         }
 
         fun show(cancelable: Boolean = true) {
@@ -332,9 +332,9 @@ object Updater {
             val scroll = ScrollView(a).apply {
                 isVerticalScrollBarEnabled = false
                 background = GradientDrawable().apply {
-                    setColor(colors.card or (0xFF shl 24))
+                    setColor(skin.card or (0xFF shl 24))
                     cornerRadii = if (tv) FloatArray(8) { r } else floatArrayOf(r, r, r, r, 0f, 0f, 0f, 0f)
-                    setStroke(a.dp(1), tint(colors.text, 40))
+                    setStroke(a.dp(1), tint(skin.text, 40))
                 }
                 addView(box)
             }
